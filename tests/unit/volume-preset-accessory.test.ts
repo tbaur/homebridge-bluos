@@ -152,6 +152,8 @@ describe('VolumePresetAccessory', () => {
     new VolumePresetAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
+    expect(test.log.calls.some((line) => line.startsWith('warn')
+      && line.includes('no longer configured'))).toBe(true)
   })
 })

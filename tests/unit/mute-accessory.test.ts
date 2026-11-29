@@ -168,8 +168,12 @@ describe('MuteAccessory', () => {
     const test = harness({ context: { kind: 'mute' }, endpoint: undefined })
     new MuteAccessory(test)
 
+    // No Response to HomeKit, rather than an error HAP would log as a plugin
+    // crash. The reason goes to the log instead.
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
+    expect(test.log.calls.some((line) => line.startsWith('warn')
+      && line.includes('no longer configured'))).toBe(true)
   })
 
   it('carries the battery service when it is the host tile', () => {

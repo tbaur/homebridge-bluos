@@ -39,6 +39,14 @@ class BaseAccessory {
     lastWarningAt = 0;
     /** Ensures a one-time explanation is logged only once. */
     warnedOnce = new Set();
+    /**
+     * Write failures already logged.
+     *
+     * Two HomeKit writes can share one piece of work: a slider leaving zero sends
+     * `Active` and a level, and both wait on the same coalesced write. They see the
+     * same rejection, and it is one failure, so it gets one warning.
+     */
+    reportedFailures = new WeakSet();
     constructor(init) {
         this.host = init.host;
         this.accessory = init.accessory;
@@ -145,29 +153,43 @@ class BaseAccessory {
      * Slow work is not cancelled when the budget runs out, only stopped being
      * waited on: the player will still apply the change, and the resulting state
      * reaches HomeKit through the poll that our own write triggers.
+     *
+     * A failure inside the budget is reported to HomeKit as
+     * `SERVICE_COMMUNICATION_FAILURE`, never as the error itself. HAP-NodeJS treats
+     * any other thrown value as a crash in the plugin, and Homebridge logs it at
+     * error level as "This plugin threw an error", which is the wrong message for
+     * a player that is switched off. The cause goes to the log here instead.
      */
     async completeWithinBudget(label, work) {
-        let finished = false;
-        const tracked = work()
-            .catch((error) => {
-            this.host.log.warn(`${(0, utils_1.forLog)(this.displayName)} ${label} failed: ${(0, utils_1.describeError)(error)}`);
-            if (!finished) {
-                // Surfaces to HomeKit as a failed write when we are still inside the
-                // budget; afterwards HAP has stopped listening and the log is all we
-                // have, which is why the message above is unconditional.
-                throw error;
+        let abandoned = false;
+        const tracked = work().catch((error) => {
+            // Unconditional: once the budget has run out, HAP has stopped listening
+            // and this line is the only record that the write failed.
+            this.reportWriteFailure(label, error);
+            if (!abandoned) {
+                throw this.communicationFailure();
             }
-        })
-            .finally(() => {
-            finished = true;
         });
         const outcome = await (0, utils_1.raceTimeout)(tracked, settings_1.HOMEKIT_WRITE_BUDGET_MS);
         if (outcome === utils_1.TIMED_OUT) {
+            abandoned = true;
             this.host.log.debug(`${(0, utils_1.forLog)(this.displayName)} ${label} exceeded ${settings_1.HOMEKIT_WRITE_BUDGET_MS}ms; `
                 + 'completing in the background');
             // Prevents an unhandled rejection once nothing is awaiting this any more.
             tracked.catch(() => undefined);
         }
+    }
+    /** Warn about a failed write, once per failure however many writes shared it. */
+    reportWriteFailure(label, error) {
+        const message = `${(0, utils_1.forLog)(this.displayName)} ${label} failed: ${(0, utils_1.describeError)(error)}`;
+        if (typeof error === 'object' && error !== null) {
+            if (this.reportedFailures.has(error)) {
+                this.host.log.debug(message);
+                return;
+            }
+            this.reportedFailures.add(error);
+        }
+        this.host.log.warn(message);
     }
     /**
      * The service this accessory's state lives on, created if necessary.

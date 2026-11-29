@@ -159,7 +159,7 @@ describe('RebootAccessory', () => {
     new RebootAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
 
     expect(test.expectedReboots).toEqual([])
   })
@@ -170,7 +170,7 @@ describe('RebootAccessory', () => {
     new RebootAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
     jest.runOnlyPendingTimers()
 
     expect(test.service('Switch').lastValue('On')).toBe(false)
@@ -212,7 +212,9 @@ describe('RebootAccessory', () => {
     new RebootAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
+    expect(test.log.calls.some((line) => line.startsWith('warn')
+      && line.includes('no longer configured'))).toBe(true)
   })
 
   it('never touches volume or mute', async () => {

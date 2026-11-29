@@ -83,7 +83,9 @@ describe('shared accessory behaviour', () => {
       const { pending } = await slowWrite(HOMEKIT_WRITE_BUDGET_MS / 5, 'reject')
       // Asserted before the clock moves, so the rejection is never momentarily
       // unhandled, which Jest reports as a failure in its own right.
-      const settled = expect(pending).rejects.toThrow(/took too long and then failed/)
+      // No Response to HomeKit: anything other than a HAP status is logged by
+      // Homebridge as a crash in the plugin. The cause is in our own warning.
+      const settled = expect(pending).rejects.toThrow(/HapStatusError:-70402/)
 
       await jest.advanceTimersByTimeAsync(HOMEKIT_WRITE_BUDGET_MS / 2)
 

@@ -302,9 +302,27 @@ describe('VolumeAccessory', () => {
       new VolumeAccessory(test)
 
       await expect(test.service('Fanv2').getCharacteristic('RotationSpeed').write(30))
-        .rejects.toThrow('ECONNRESET')
-      expect(test.log.calls.some((line) => line.startsWith('warn') && line.includes('failed')))
+        .rejects.toThrow(/HapStatusError:-70402/)
+      expect(test.log.calls.some((line) => line.startsWith('warn') && line.includes('ECONNRESET')))
         .toBe(true)
+    })
+
+    it('warns once when the two writes of one slider move share a failure', async () => {
+      // Leaving zero sends Active and a level, and both wait on one coalesced
+      // write. That is one failure, so it should read as one in the log.
+      const test = harness()
+      test.client.setVolume.mockRejectedValue(new Error('ECONNRESET'))
+      new VolumeAccessory(test)
+      const fan = test.service('Fanv2')
+
+      const results = await Promise.allSettled([
+        fan.getCharacteristic('Active').write(1),
+        fan.getCharacteristic('RotationSpeed').write(30),
+      ])
+
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+      expect(test.log.calls.filter((line) => line.startsWith('warn')
+        && line.includes('ECONNRESET'))).toHaveLength(1)
     })
 
     it('fails the write when the player is no longer configured', async () => {
@@ -312,7 +330,9 @@ describe('VolumeAccessory', () => {
       new VolumeAccessory(test)
 
       await expect(test.service('Fanv2').getCharacteristic('RotationSpeed').write(30))
-        .rejects.toThrow(/no longer configured/)
+        .rejects.toThrow(/HapStatusError:-70402/)
+      expect(test.log.calls.some((line) => line.startsWith('warn')
+        && line.includes('no longer configured'))).toBe(true)
     })
 
     it('drives the Lightbulb variant with booleans', async () => {
