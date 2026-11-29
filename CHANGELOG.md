@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.6](https://github.com/tbaur/homebridge-bluos/compare/v2.0.5...v2.0.6) (2026-11-29)
+
+
+### Bug Fixes
+
+* keep a player's accessories when its config entry has a typo ([#73](https://github.com/tbaur/homebridge-bluos/issues/73)) ([adf7a31](https://github.com/tbaur/homebridge-bluos/commit/adf7a3147886f0b4a9227b927c1469dfb76b0949))
+
 ## [2.0.5](https://github.com/tbaur/homebridge-bluos/compare/v2.0.4...v2.0.5) (2026-11-27)
 
 
