@@ -56,12 +56,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # No dependency cache in this job. It holds id-token: write, and the cache
+      # is written by other workflows. `npm ci` checks every package against the
+      # lockfile's integrity hashes anyway, so a cache would only save seconds.
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: 24.x
           registry-url: 'https://registry.npmjs.org'
-          cache: 'npm'
 
       # Trusted Publishing (tokenless OIDC) requires a recent npm release. Pinned
       # rather than @latest: this job holds id-token: write, so an unpinned CLI
@@ -75,6 +77,12 @@ jobs:
       # them. `npm publish` still runs this package's own prepublishOnly.
       - name: Install dependencies
         run: npm ci --ignore-scripts
+
+      # The release gate for runtime advisories. The same audit runs on every PR,
+      # but branch protection does not require it, so this step is what stops a
+      # release that would ship a known-vulnerable runtime dependency.
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=moderate
 
       - name: Build TypeScript
         run: npm run build

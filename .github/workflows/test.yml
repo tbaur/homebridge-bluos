@@ -68,6 +68,32 @@ jobs:
         path: coverage/
         retention-days: 7
 
+  # Homebridge 2.0.0 is the oldest release `engines.homebridge` accepts. The
+  # matrix above builds against the newer version the lockfile pins, so this is
+  # the job that catches a type or an API only later releases have. No dist
+  # drift check here: dist/ is committed as built against the lockfile.
+  oldest-homebridge:
+    name: Oldest supported Homebridge (2.0.0)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      with:
+        # Homebridge 2.0.0 declares Node ^22 || ^24.
+        node-version: '22.x'
+        cache: 'npm'
+    - run: npm ci
+    - name: Install Homebridge 2.0.0 over the locked version
+      run: npm install --no-save homebridge@2.0.0
+    - name: Build TypeScript
+      run: npm run build
+    - name: Type-check src and tests against Homebridge 2.0.0
+      run: npx tsc --noEmit -p tsconfig.test.json
+    - name: Run tests
+      run: npx jest --coverage=false
+      env:
+        NODE_ENV: test
+
   security:
     runs-on: ubuntu-latest
     steps:
@@ -77,9 +103,11 @@ jobs:
         node-version: '24.x'
         cache: 'npm'
     - run: npm ci
-    # Gates the release. The runtime surface is deliberately two packages —
-    # multicast-dns for discovery and the Homebridge UI utils for the settings
-    # page — so an advisory here is both rare and worth stopping for.
+    # Fails the PR. Branch protection does not require this check, so the publish
+    # job in release.yml runs the same audit and is what actually stops a release.
+    # The runtime surface is deliberately two packages, multicast-dns for
+    # discovery and the Homebridge UI utils for the settings page, so an advisory
+    # here is both rare and worth stopping for.
     - name: Audit runtime dependencies
       run: npm audit --omit=dev --audit-level=moderate
     # Dev dependencies are the real surface (and the reason the overrides in
