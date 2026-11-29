@@ -78,9 +78,9 @@ interface Fixture {
 }
 
 const device = {
-  id: '90:56:82:0A:00:02:11000',
+  id: '90:56:82:00:00:02:11000',
   name: 'Zone One',
-  host: '192.168.4.11',
+  host: '192.168.1.11',
   port: 11_000,
   volumeSlider: true,
   mute: true,
@@ -200,8 +200,8 @@ describe('BluOSPlatform', () => {
       test.launch()
 
       expect(test.registered.map((accessory) => accessory.UUID)).toEqual([
-        uuidOf('90:56:82:0A:00:02:11000:volume'),
-        uuidOf('90:56:82:0A:00:02:11000:mute'),
+        uuidOf('90:56:82:00:00:02:11000:volume'),
+        uuidOf('90:56:82:00:00:02:11000:mute'),
       ])
       expect(test.registered.every((accessory) => !accessory.UUID.includes('192.168'))).toBe(true)
     })
@@ -231,8 +231,8 @@ describe('BluOSPlatform', () => {
       test.launch()
 
       expect(test.registered.map((accessory) => accessory.UUID)).toEqual([
-        uuidOf('90:56:82:0A:00:02:11000:volumePreset:15'),
-        uuidOf('90:56:82:0A:00:02:11000:volumePreset:80'),
+        uuidOf('90:56:82:00:00:02:11000:volumePreset:15'),
+        uuidOf('90:56:82:00:00:02:11000:volumePreset:80'),
       ])
     })
 
@@ -258,7 +258,7 @@ describe('BluOSPlatform', () => {
   describe('a restart', () => {
     it('reuses a cached accessory instead of registering a new one', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
-      const uuid = uuidOf('90:56:82:0A:00:02:11000:volume')
+      const uuid = uuidOf('90:56:82:00:00:02:11000:volume')
       test.platform.configureAccessory(cached(uuid, 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
@@ -275,7 +275,7 @@ describe('BluOSPlatform', () => {
 
     it('keeps the serial number, which HomeKit treats as the hardware identity', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
-      const uuid = uuidOf('90:56:82:0A:00:02:11000:volume')
+      const uuid = uuidOf('90:56:82:00:00:02:11000:volume')
       test.platform.configureAccessory(cached(uuid, 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
@@ -290,7 +290,7 @@ describe('BluOSPlatform', () => {
 
     it('carries the remembered level across the restart', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
-      const uuid = uuidOf('90:56:82:0A:00:02:11000:volume')
+      const uuid = uuidOf('90:56:82:00:00:02:11000:volume')
       test.platform.configureAccessory(cached(uuid, 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
@@ -310,7 +310,7 @@ describe('BluOSPlatform', () => {
       // one handed to updatePlatformAccessories, and the next launch has to find
       // the level still in it.
       const first = build({ devices: [{ ...device, mute: false }] })
-      const accessory = cached(uuidOf('90:56:82:0A:00:02:11000:volume'), 'Zone One', {
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
         serialNumber: 'kept',
@@ -335,7 +335,7 @@ describe('BluOSPlatform', () => {
       // Brand and model come off the wire and are only ever written by a handler,
       // so they reach the cache by the same route as the remembered level.
       const test = build({ devices: [{ ...device, mute: false }] })
-      const accessory = cached(uuidOf('90:56:82:0A:00:02:11000:volume'), 'Zone One', {
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
         serialNumber: 'kept',
@@ -439,7 +439,7 @@ describe('BluOSPlatform', () => {
     it('renames an accessory the user renamed in configuration', () => {
       const test = build({ devices: [{ ...device, name: 'Study', mute: false }] })
       test.platform.configureAccessory(cached(
-        uuidOf('90:56:82:0A:00:02:11000:volume'),
+        uuidOf('90:56:82:00:00:02:11000:volume'),
         'Zone One',
         { kind: 'volume', deviceId: device.id, serialNumber: 'kept', sliderService: 'fan' },
       ))
@@ -453,7 +453,7 @@ describe('BluOSPlatform', () => {
     it('removes an accessory the configuration no longer asks for', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
       test.platform.configureAccessory(cached(
-        uuidOf('90:56:82:0A:00:02:11000:mute'),
+        uuidOf('90:56:82:00:00:02:11000:mute'),
         'Zone One Mute',
         { kind: 'mute', deviceId: device.id, serialNumber: 'gone', sliderService: 'fan' },
       ))
@@ -466,7 +466,7 @@ describe('BluOSPlatform', () => {
     it('skips a cached accessory whose context cannot be read, without deleting it', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
       test.platform.configureAccessory(cached(
-        uuidOf('90:56:82:0A:00:02:11000:volume'),
+        uuidOf('90:56:82:00:00:02:11000:volume'),
         'Zone One',
         { kind: 'volume', deviceId: device.id, sliderService: 'fan' },
       ))
@@ -577,7 +577,7 @@ describe('BluOSPlatform', () => {
         devices: [{
           id: 'test-value',
           name: 'test-value',
-            host: '192.168.4.11',
+            host: '192.168.1.11',
           port: 11_000,
           volumeSlider: true,
           sliderService: '',
@@ -618,7 +618,7 @@ describe('BluOSPlatform', () => {
       test.launch()
 
       expect(test.platform.endpointFor(device.id)).toEqual({
-        host: '192.168.4.11',
+        host: '192.168.1.11',
         port: 11_000,
       })
     })
@@ -682,15 +682,15 @@ describe('BluOSPlatform', () => {
     })
 
     it('unions configured players with whatever the sweep finds', async () => {
-      SilentDiscovery.found = [player('90:56:82:0A:00:03:11000', 'Kitchen', '192.168.4.12')]
+      SilentDiscovery.found = [player('90:56:82:00:00:03:11000', 'Kitchen', '192.168.1.12')]
       const test = build(withGlobal)
       test.launch()
 
       const targets = await test.platform.rebootTargets()
 
       expect(targets).toEqual([
-        { host: '192.168.4.11', names: ['Zone One'] },
-        { host: '192.168.4.12', names: ['Kitchen'] },
+        { host: '192.168.1.11', names: ['Zone One'] },
+        { host: '192.168.1.12', names: ['Kitchen'] },
       ])
     })
 
@@ -702,21 +702,21 @@ describe('BluOSPlatform', () => {
       const targets = await test.platform.rebootTargets()
 
       // One target, under the name the user chose rather than the app's.
-      expect(targets).toEqual([{ host: '192.168.4.11', names: ['Zone One'] }])
+      expect(targets).toEqual([{ host: '192.168.1.11', names: ['Zone One'] }])
     })
 
     it('collapses both zones of one chassis into a single target', async () => {
       // Reboot is served on port 80, one server per box, so a second request
       // would only land on a chassis already going down.
       SilentDiscovery.found = [
-        player('90:56:82:0A:00:02:11010', 'Zone Two', '192.168.4.11', 11_010),
+        player('90:56:82:00:00:02:11010', 'Zone Two', '192.168.1.11', 11_010),
       ]
       const test = build(withGlobal)
       test.launch()
 
       const targets = await test.platform.rebootTargets()
 
-      expect(targets).toEqual([{ host: '192.168.4.11', names: ['Zone One', 'Zone Two'] }])
+      expect(targets).toEqual([{ host: '192.168.1.11', names: ['Zone One', 'Zone Two'] }])
     })
 
     it('names the rooms that share a chassis with a given player', async () => {
@@ -826,7 +826,7 @@ describe('BluOSPlatform', () => {
       test.platform.expectReboot(device.host)
 
       expect(test.platform.isRebooting(device.host)).toBe(true)
-      expect(test.platform.isRebooting('192.168.4.99')).toBe(false)
+      expect(test.platform.isRebooting('192.168.1.99')).toBe(false)
     })
 
     it('stops reporting the address as restarting once the window has ended', () => {

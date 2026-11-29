@@ -113,9 +113,9 @@ class FakePlatformAccessory extends FakeAccessory {
 }
 
 const device = {
-  id: '90:56:82:0A:00:02:11000',
+  id: '90:56:82:00:00:02:11000',
   name: 'Zone One',
-  host: '192.168.4.11',
+  host: '192.168.1.11',
   port: 11_000,
   volumeSlider: true,
   mute: true,
@@ -175,7 +175,7 @@ describe('BluOSPlatform poller wiring', () => {
   })
 
   it('builds one poller per device and starts them staggered', () => {
-    const second = { ...device, id: '90:56:82:0A:00:02:11010', port: 11_010, name: 'Zone Two' }
+    const second = { ...device, id: '90:56:82:00:00:02:11010', port: 11_010, name: 'Zone Two' }
     const test = build({ devices: [device, second] })
 
     test.launch()
@@ -213,7 +213,7 @@ describe('BluOSPlatform poller wiring', () => {
   })
 
   it('hands observations to the accessories of that device only', () => {
-    const other = { ...device, id: '90:56:82:0A:00:02:11010', port: 11_010, name: 'Zone Two' }
+    const other = { ...device, id: '90:56:82:00:00:02:11010', port: 11_010, name: 'Zone Two' }
     const test = build({ devices: [device, other] })
     test.launch()
 
@@ -288,7 +288,7 @@ describe('BluOSPlatform poller wiring', () => {
   })
 
   it('does not start a poller whose stagger timer was cleared at shutdown', () => {
-    const second = { ...device, id: '90:56:82:0A:00:02:11010', port: 11_010, name: 'Zone Two' }
+    const second = { ...device, id: '90:56:82:00:00:02:11010', port: 11_010, name: 'Zone Two' }
     const test = build({ devices: [device, second] })
     test.launch()
 
@@ -318,24 +318,24 @@ describe('BluOSPlatform poller wiring', () => {
   })
 
   it('corrects an address found at launch', async () => {
-    discovered.players = [{ id: device.id, host: '192.168.4.99', port: 11_000 }]
+    discovered.players = [{ id: device.id, host: '192.168.1.99', port: 11_000 }]
     const test = build()
 
     test.launch()
     await jest.advanceTimersByTimeAsync(0)
 
-    expect(built[0]?.endpoint).toEqual({ host: '192.168.4.99', port: 11_000 })
+    expect(built[0]?.endpoint).toEqual({ host: '192.168.1.99', port: 11_000 })
   })
 
   it('remembers a corrected address in context so it survives a restart', async () => {
-    discovered.players = [{ id: device.id, host: '192.168.4.99', port: 11_000 }]
+    discovered.players = [{ id: device.id, host: '192.168.1.99', port: 11_000 }]
     const test = build()
 
     test.launch()
     await jest.advanceTimersByTimeAsync(0)
 
     const contexts = test.updated.flat().map((accessory) => accessory.context as AccessoryContext)
-    expect(contexts.every((context) => context.host === '192.168.4.99')).toBe(true)
+    expect(contexts.every((context) => context.host === '192.168.1.99')).toBe(true)
   })
 
   it('does not rewrite context when the address has not moved', async () => {
@@ -350,7 +350,7 @@ describe('BluOSPlatform poller wiring', () => {
   })
 
   it('ignores an address for a device it does not have', async () => {
-    discovered.players = [{ id: 'someone:else:11000', host: '192.168.4.99', port: 11_000 }]
+    discovered.players = [{ id: 'someone:else:11000', host: '192.168.1.99', port: 11_000 }]
     const test = build()
 
     test.launch()
@@ -372,7 +372,7 @@ describe('BluOSPlatform poller wiring', () => {
   })
 
   it('does not run launch discovery when there is nothing to poll', async () => {
-    discovered.players = [{ id: device.id, host: '192.168.4.99', port: 11_000 }]
+    discovered.players = [{ id: device.id, host: '192.168.1.99', port: 11_000 }]
     const test = build({ devices: [{ ...device, volumeSlider: false, mute: false }] })
 
     test.launch()

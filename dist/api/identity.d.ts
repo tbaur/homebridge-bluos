@@ -9,8 +9,8 @@
  * Accessory identity must survive a DHCP lease change, so it is built from the
  * chassis MAC and the zone's control port, never from an address. Verified on
  * firmware 4.16.6 against a NAD CI S2, where the primary zone reports
- * `mac="90:56:82:0A:00:01"` and its secondary zone reports the same NIC with a
- * port suffix, `mac="90:56:82:0A:00:01:11010"`.
+ * `mac="90:56:82:00:00:01"` and its secondary zone reports the same NIC with a
+ * port suffix, `mac="90:56:82:00:00:01:11010"`.
  */
 import type { AccessoryKind, ResolvedAccessory } from '../types';
 /** A MAC split into its chassis part and, when present, a zone-port suffix. */
@@ -25,7 +25,7 @@ export interface ParsedMac {
  *
  * Accepts three shapes seen in the field: six colon-separated octets, six
  * octets plus a numeric zone-port suffix (multi-zone secondaries), and twelve
- * bare hex digits (mDNS TXT records report `mac=9056820A0002`).
+ * bare hex digits (mDNS TXT records report `mac=905682000002`).
  *
  * Returns undefined rather than guessing, so a caller can fall back to a
  * persisted identity instead of inventing an unstable one.
@@ -37,7 +37,7 @@ export declare function normalizeMac(value: unknown): string | undefined;
  * Build a player id from a chassis MAC and the zone's control port.
  *
  * The result deliberately matches the shape a multi-zone secondary already
- * reports for itself (`90:56:82:0A:00:01:11010`), so ids read the same whether
+ * reports for itself (`90:56:82:00:00:01:11010`), so ids read the same whether
  * they were derived here or observed on the wire.
  */
 export declare function makePlayerId(mac: string, port: number): string;

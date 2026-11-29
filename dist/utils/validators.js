@@ -99,7 +99,7 @@ function isValidHost(value) {
         return false;
     }
     // A four-octet dotted quad is an address, never a hostname. Falling through
-    // to HOSTNAME would accept `192.168.04.11` and `999.999.999.999`, undoing
+    // to HOSTNAME would accept `192.168.01.11` and `999.999.999.999`, undoing
     // isIpv4's canonical-form check — the exact octal-ambiguity case that check
     // exists to reject.
     if (IPV4.test(trimmed)) {

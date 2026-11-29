@@ -120,14 +120,14 @@ describe('parseAccessoryContext', () => {
 
   const valid: Partial<AccessoryContext> = {
     kind: 'volume',
-    deviceId: '90:56:82:0A:00:02:11000',
+    deviceId: '90:56:82:00:00:02:11000',
     serialNumber: 'abc',
   }
 
   it('reads a full context', () => {
     const context = parseAccessoryContext(accessoryWith({
       ...valid,
-      host: '192.168.4.11',
+      host: '192.168.1.11',
       port: 11_010,
       brand: 'NAD',
       model: 'CI S2',
@@ -138,8 +138,8 @@ describe('parseAccessoryContext', () => {
 
     expect(context).toEqual({
       kind: 'volume',
-      deviceId: '90:56:82:0A:00:02:11000',
-      host: '192.168.4.11',
+      deviceId: '90:56:82:00:00:02:11000',
+      host: '192.168.1.11',
       port: 11_010,
       brand: 'NAD',
       model: 'CI S2',

@@ -73,7 +73,7 @@ function recordingPost(body = '', status = 200) {
   return { calls, httpPost }
 }
 
-const endpoint = { host: '192.168.4.11', port: 11_010 }
+const endpoint = { host: '192.168.1.11', port: 11_010 }
 
 describe('BluOSClient', () => {
   describe('reads', () => {
@@ -83,7 +83,7 @@ describe('BluOSClient', () => {
 
       const observation = await client.readSyncStatus(endpoint)
 
-      expect(calls[0]?.url).toBe('http://192.168.4.11:11010/SyncStatus')
+      expect(calls[0]?.url).toBe('http://192.168.1.11:11010/SyncStatus')
       expect(observation.name).toBe('Zone Two')
       expect(observation.syncRole).toBe('standalone')
     })
@@ -95,7 +95,7 @@ describe('BluOSClient', () => {
       await client.pollSyncStatus(endpoint, '95')
 
       expect(calls[0]?.url).toBe(
-        `http://192.168.4.11:11010/SyncStatus?timeout=${LONG_POLL_SEC}&etag=95`,
+        `http://192.168.1.11:11010/SyncStatus?timeout=${LONG_POLL_SEC}&etag=95`,
       )
       // The socket must outlast the hold the player is honouring.
       expect(calls[0]?.options.totalTimeoutMs).toBeGreaterThan(LONG_POLL_SEC * 1_000)
@@ -126,7 +126,7 @@ describe('BluOSClient', () => {
 
       await client.setVolume(endpoint, 60)
 
-      expect(calls[0]?.url).toBe('http://192.168.4.11:11010/Volume?level=60&tell_slaves=0')
+      expect(calls[0]?.url).toBe('http://192.168.1.11:11010/Volume?level=60&tell_slaves=0')
     })
 
     it('carries a level to grouped followers when the caller asks for it', async () => {
@@ -135,7 +135,7 @@ describe('BluOSClient', () => {
 
       await client.setVolume(endpoint, 60, { tellSlaves: true })
 
-      expect(calls[0]?.url).toBe('http://192.168.4.11:11010/Volume?level=60&tell_slaves=1')
+      expect(calls[0]?.url).toBe('http://192.168.1.11:11010/Volume?level=60&tell_slaves=1')
     })
 
     it('returns the player\'s own answer, which may differ from the request', async () => {
@@ -160,7 +160,7 @@ describe('BluOSClient', () => {
 
       const result = await client.setMute(endpoint, true)
 
-      expect(calls[0]?.url).toBe('http://192.168.4.11:11010/Volume?mute=1&tell_slaves=0')
+      expect(calls[0]?.url).toBe('http://192.168.1.11:11010/Volume?mute=1&tell_slaves=0')
       expect(result).toMatchObject({ muted: true, muteVolume: 60 })
     })
 
@@ -170,7 +170,7 @@ describe('BluOSClient', () => {
 
       await client.setMute(endpoint, false)
 
-      expect(calls[0]?.url).toBe('http://192.168.4.11:11010/Volume?mute=0&tell_slaves=0')
+      expect(calls[0]?.url).toBe('http://192.168.1.11:11010/Volume?mute=0&tell_slaves=0')
     })
 
     it('states the scope on a mute rather than leaving it to the firmware default', async () => {
@@ -181,7 +181,7 @@ describe('BluOSClient', () => {
 
       await client.setMute(endpoint, true, { tellSlaves: true })
 
-      expect(calls[0]?.url).toBe('http://192.168.4.11:11010/Volume?mute=1&tell_slaves=1')
+      expect(calls[0]?.url).toBe('http://192.168.1.11:11010/Volume?mute=1&tell_slaves=1')
     })
   })
 
@@ -215,8 +215,8 @@ describe('BluOSClient', () => {
       const { httpGet } = recordingHttp(SYNC_STATUS_CI_S2_ZONE_TWO)
       const client = new BluOSClient({ log: logger(), httpGet, ...timing })
 
-      await client.readSyncStatus({ host: '192.168.4.11', port: 11_000 })
-      await client.readSyncStatus({ host: '192.168.4.11', port: 11_010 })
+      await client.readSyncStatus({ host: '192.168.1.11', port: 11_000 })
+      await client.readSyncStatus({ host: '192.168.1.11', port: 11_010 })
 
       // Per the specification the gap is per resource, and a zone is its own
       // resource; sharing an IP does not make them the same one.
@@ -256,7 +256,7 @@ describe('BluOSClient', () => {
 
       const httpGet: HttpGet = async (url) => {
         order.push(`start ${url}`)
-        if (url.startsWith('http://192.168.4.11:11000/')) {
+        if (url.startsWith('http://192.168.1.11:11000/')) {
           await firstInFlight
         }
         order.push(`end ${url}`)
@@ -264,21 +264,21 @@ describe('BluOSClient', () => {
       }
       const client = new BluOSClient({ log: logger(), httpGet, ...fakeTiming() })
 
-      const sameChassisFirst = client.setVolume({ host: '192.168.4.11', port: 11_000 }, 10)
-      const sameChassisSecond = client.setVolume({ host: '192.168.4.11', port: 11_010 }, 20)
-      const otherChassis = client.setVolume({ host: '192.168.4.12', port: 11_000 }, 30)
+      const sameChassisFirst = client.setVolume({ host: '192.168.1.11', port: 11_000 }, 10)
+      const sameChassisSecond = client.setVolume({ host: '192.168.1.11', port: 11_010 }, 20)
+      const otherChassis = client.setVolume({ host: '192.168.1.12', port: 11_000 }, 30)
 
       await otherChassis
       // A different box is not held up by the stalled write.
-      expect(order).toContain('end http://192.168.4.12:11000/Volume?level=30&tell_slaves=0')
+      expect(order).toContain('end http://192.168.1.12:11000/Volume?level=30&tell_slaves=0')
       // The second zone of the same box has not even started.
-      expect(order).not.toContain('start http://192.168.4.11:11010/Volume?level=20&tell_slaves=0')
+      expect(order).not.toContain('start http://192.168.1.11:11010/Volume?level=20&tell_slaves=0')
 
       releaseFirst()
       await Promise.all([sameChassisFirst, sameChassisSecond])
 
-      expect(order.indexOf('end http://192.168.4.11:11000/Volume?level=10&tell_slaves=0'))
-        .toBeLessThan(order.indexOf('start http://192.168.4.11:11010/Volume?level=20&tell_slaves=0'))
+      expect(order.indexOf('end http://192.168.1.11:11000/Volume?level=10&tell_slaves=0'))
+        .toBeLessThan(order.indexOf('start http://192.168.1.11:11010/Volume?level=20&tell_slaves=0'))
     })
 
     it('lets a later write through after an earlier one to the same chassis failed', async () => {
@@ -307,9 +307,9 @@ describe('BluOSClient', () => {
       const { calls, httpPost } = recordingPost()
       const client = new BluOSClient({ log: logger(), httpPost, ...fakeTiming() })
 
-      await expect(client.reboot('192.168.4.11')).resolves.toEqual({ acknowledged: true })
+      await expect(client.reboot('192.168.1.11')).resolves.toEqual({ acknowledged: true })
       expect(calls).toHaveLength(1)
-      expect(calls[0]?.url).toBe('http://192.168.4.11/reboot')
+      expect(calls[0]?.url).toBe('http://192.168.1.11/reboot')
       expect(calls[0]?.form).toEqual({ noheader: '0', yes: '1' })
     })
 
@@ -321,7 +321,7 @@ describe('BluOSClient', () => {
       }
       const client = new BluOSClient({ log: logger(), httpPost, ...fakeTiming() })
 
-      await expect(client.reboot('192.168.4.11')).resolves.toEqual({ acknowledged: false })
+      await expect(client.reboot('192.168.1.11')).resolves.toEqual({ acknowledged: false })
     })
 
     it('still fails when it never reached the player', async () => {
@@ -330,21 +330,21 @@ describe('BluOSClient', () => {
       }
       const client = new BluOSClient({ log: logger(), httpPost, ...fakeTiming() })
 
-      await expect(client.reboot('192.168.4.11')).rejects.toThrow(ConnectionError)
+      await expect(client.reboot('192.168.1.11')).rejects.toThrow(ConnectionError)
     })
 
     it('treats a non-200 answer as a protocol error', async () => {
       const { httpPost } = recordingPost('404 page not found', 404)
       const client = new BluOSClient({ log: logger(), httpPost, ...fakeTiming() })
 
-      await expect(client.reboot('192.168.4.11')).rejects.toThrow(ProtocolError)
+      await expect(client.reboot('192.168.1.11')).rejects.toThrow(ProtocolError)
     })
 
     it('applies the same host check as every other call', async () => {
       const { calls, httpPost } = recordingPost()
       const client = new BluOSClient({ log: logger(), httpPost, ...fakeTiming() })
 
-      await expect(client.reboot('192.168.4.11/x')).rejects.toThrow(ConnectionError)
+      await expect(client.reboot('192.168.1.11/x')).rejects.toThrow(ConnectionError)
       expect(calls).toHaveLength(0)
     })
 
@@ -353,8 +353,8 @@ describe('BluOSClient', () => {
       const timing = fakeTiming()
       const client = new BluOSClient({ log: logger(), httpPost, ...timing })
 
-      await client.reboot('192.168.4.11')
-      await client.reboot('192.168.4.11')
+      await client.reboot('192.168.1.11')
+      await client.reboot('192.168.1.11')
 
       expect(timing.sleeps.some((ms) => ms > 0 && ms <= SAME_RESOURCE_MIN_GAP_MS)).toBe(true)
     })
@@ -373,7 +373,7 @@ describe('BluOSClient', () => {
       const client = new BluOSClient({ log: logger(), httpGet, httpPost, ...fakeTiming() })
 
       const held = client.setVolume(endpoint, 10)
-      const rebooting = client.reboot('192.168.4.11')
+      const rebooting = client.reboot('192.168.1.11')
 
       await expect(rebooting).resolves.toEqual({ acknowledged: true })
       release?.()
@@ -383,9 +383,9 @@ describe('BluOSClient', () => {
 
   describe('refusals', () => {
     it.each([
-      ['a host with a slash', '192.168.4.11/x'],
-      ['a host with a query', '192.168.4.11?a=b'],
-      ['a host with a colon', '192.168.4.11:11000'],
+      ['a host with a slash', '192.168.1.11/x'],
+      ['a host with a query', '192.168.1.11?a=b'],
+      ['a host with a colon', '192.168.1.11:11000'],
       ['a host with a space', 'my player'],
       ['an empty host', ''],
     ])('refuses to contact %s', async (_label, host) => {

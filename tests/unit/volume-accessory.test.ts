@@ -136,7 +136,7 @@ describe('VolumeAccessory', () => {
       await afterCoalescing()
 
       expect(test.client.setVolume).toHaveBeenCalledTimes(1)
-      expect(test.client.setVolume).toHaveBeenCalledWith({ host: '192.168.4.11', port: 11_000 }, 75, { tellSlaves: false })
+      expect(test.client.setVolume).toHaveBeenCalledWith({ host: '192.168.1.11', port: 11_000 }, 75, { tellSlaves: false })
       expect(test.log.calls.some((line) => line === 'info Zone One: SET 75')).toBe(true)
     })
 

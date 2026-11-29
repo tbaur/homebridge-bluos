@@ -26,8 +26,8 @@ import { harness } from '../helpers/hap'
  * one server per chassis, so both its zones go down together.
  */
 const targets = [
-  { host: '192.168.4.11', names: ['Zone One', 'Zone Two'] },
-  { host: '192.168.4.12', names: ['Kitchen'] },
+  { host: '192.168.1.11', names: ['Zone One', 'Zone Two'] },
+  { host: '192.168.1.12', names: ['Kitchen'] },
 ]
 
 function globalHarness(overrides: Parameters<typeof harness>[0] = {}) {
@@ -56,8 +56,8 @@ describe('RebootAllAccessory', () => {
 
     expect(test.client.reboot).toHaveBeenCalledTimes(2)
     expect(test.client.reboot.mock.calls.map(([host]) => host))
-      .toEqual(['192.168.4.11', '192.168.4.12'])
-    expect(test.expectedReboots).toEqual(['192.168.4.11', '192.168.4.12'])
+      .toEqual(['192.168.1.11', '192.168.1.12'])
+    expect(test.expectedReboots).toEqual(['192.168.1.11', '192.168.1.12'])
   })
 
   it('counts devices at info and names every box at debug, before any of it does', async () => {
@@ -72,8 +72,8 @@ describe('RebootAllAccessory', () => {
     const listed = test.log.calls
       .find((line) => line.includes('rebooting 2 box(es) carrying 3 player(s)'))
     expect(listed).toMatch(/^debug /)
-    expect(listed).toContain('192.168.4.11 (Zone One, Zone Two)')
-    expect(listed).toContain('192.168.4.12 (Kitchen)')
+    expect(listed).toContain('192.168.1.11 (Zone One, Zone Two)')
+    expect(listed).toContain('192.168.1.12 (Kitchen)')
     expect(test.log.calls.some((line) => line === 'info BluOS Reboot All: 2 of 2 device(s) rebooted'))
       .toBe(true)
   })
@@ -102,7 +102,7 @@ describe('RebootAllAccessory', () => {
   it('keeps going when one box cannot be reached', async () => {
     const test = globalHarness({ rebootTargets: targets })
     test.client.reboot.mockImplementation(async (host) => {
-      if (host === '192.168.4.11') {
+      if (host === '192.168.1.11') {
         throw new Error('EHOSTUNREACH')
       }
       return { acknowledged: true }
@@ -116,7 +116,7 @@ describe('RebootAllAccessory', () => {
       && line.includes('Zone One, Zone Two'))).toBe(true)
     expect(test.log.calls.some((line) => line === 'info BluOS Reboot All: 1 of 2 device(s) rebooted'))
       .toBe(true)
-    expect(test.expectedReboots).toEqual(['192.168.4.12'])
+    expect(test.expectedReboots).toEqual(['192.168.1.12'])
   })
 
   it('reads off when idle, and springs back after a press', async () => {
@@ -211,19 +211,19 @@ describe('RebootAllAccessory', () => {
       // Nothing serves port 80 while a box boots, so a request there could only
       // fail — and reporting that as `could not reboot` states the opposite of
       // what is true, which is that an earlier press worked.
-      const test = globalHarness({ rebootTargets: targets, rebooting: ['192.168.4.11'] })
+      const test = globalHarness({ rebootTargets: targets, rebooting: ['192.168.1.11'] })
       new RebootAllAccessory(test)
 
       await test.service('Switch').getCharacteristic('On').write(true)
 
-      expect(test.client.reboot.mock.calls.map(([host]) => host)).toEqual(['192.168.4.12'])
+      expect(test.client.reboot.mock.calls.map(([host]) => host)).toEqual(['192.168.1.12'])
       expect(test.log.calls).toContain(
-        'info BluOS Reboot All: skipping 1 device(s) already restarting: 192.168.4.11',
+        'info BluOS Reboot All: skipping 1 device(s) already restarting: 192.168.1.11',
       )
     })
 
     it('counts only the boxes it actually sent to', async () => {
-      const test = globalHarness({ rebootTargets: targets, rebooting: ['192.168.4.11'] })
+      const test = globalHarness({ rebootTargets: targets, rebooting: ['192.168.1.11'] })
       new RebootAllAccessory(test)
 
       await test.service('Switch').getCharacteristic('On').write(true)
@@ -237,7 +237,7 @@ describe('RebootAllAccessory', () => {
     it('sends nothing when every box found is already restarting', async () => {
       const test = globalHarness({
         rebootTargets: targets,
-        rebooting: ['192.168.4.11', '192.168.4.12'],
+        rebooting: ['192.168.1.11', '192.168.1.12'],
       })
       new RebootAllAccessory(test)
 
@@ -255,9 +255,9 @@ describe('RebootAllAccessory', () => {
       // the box is going down, which is what this request wanted.
       const test = globalHarness({ rebootTargets: targets })
       test.client.reboot.mockImplementation(async (host) => {
-        if (host === '192.168.4.11') {
-          test.host.expectReboot('192.168.4.11')
-          throw new Error('connect ECONNREFUSED 192.168.4.11:80')
+        if (host === '192.168.1.11') {
+          test.host.expectReboot('192.168.1.11')
+          throw new Error('connect ECONNREFUSED 192.168.1.11:80')
         }
         return { acknowledged: true }
       })
@@ -267,7 +267,7 @@ describe('RebootAllAccessory', () => {
 
       expect(test.log.calls.some((line) => line.startsWith('warn'))).toBe(false)
       expect(test.log.calls.some((line) => line.startsWith('debug')
-        && line.includes('192.168.4.11 (Zone One, Zone Two) is already restarting'))).toBe(true)
+        && line.includes('192.168.1.11 (Zone One, Zone Two) is already restarting'))).toBe(true)
       expect(test.log.calls).toContain('info BluOS Reboot All: 2 of 2 device(s) rebooted')
     })
   })

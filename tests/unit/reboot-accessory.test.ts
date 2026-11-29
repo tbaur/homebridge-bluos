@@ -32,7 +32,7 @@ describe('RebootAccessory', () => {
 
     await test.service('Switch').getCharacteristic('On').write(true)
 
-    expect(test.client.reboot).toHaveBeenCalledWith('192.168.4.11')
+    expect(test.client.reboot).toHaveBeenCalledWith('192.168.1.11')
     expect(test.log.calls.some((line) => line === 'info Zone One Reboot: REBOOT')).toBe(true)
   })
 
@@ -123,7 +123,7 @@ describe('RebootAccessory', () => {
     const test = harness({
       context: { kind: 'reboot' },
       displayName: 'Zone One Reboot',
-      rebooting: ['192.168.4.11'],
+      rebooting: ['192.168.1.11'],
     })
     new RebootAccessory(test)
 
@@ -131,7 +131,7 @@ describe('RebootAccessory', () => {
 
     expect(test.client.reboot).not.toHaveBeenCalled()
     expect(test.log.calls).toContain(
-      'info Zone One Reboot: 192.168.4.11 is already restarting; nothing sent',
+      'info Zone One Reboot: 192.168.1.11 is already restarting; nothing sent',
     )
   })
 
@@ -151,7 +151,7 @@ describe('RebootAccessory', () => {
 
     await test.service('Switch').getCharacteristic('On').write(true)
 
-    expect(test.expectedReboots).toEqual(['192.168.4.11'])
+    expect(test.expectedReboots).toEqual(['192.168.1.11'])
   })
 
   it('does not expect silence when the reboot never left', async () => {

@@ -119,7 +119,7 @@ export const SYNC_STATUS_ZONE_OPTIONS = load('bluesound-p125-zone-options.syncst
 
 /** A player whose output level is fixed, per API v1.7 section 2.2. */
 export const SYNC_STATUS_FIXED_VOLUME = `<?xml version="1.0" encoding="UTF-8"?>
-<SyncStatus etag="3" syncStat="3" version="4.16.6" id="192.168.4.23:11000" volume="-1" name="Fixed Output" model="CI580" modelName="CI 580" brand="NAD" mac="90:56:82:0A:00:07"></SyncStatus>`
+<SyncStatus etag="3" syncStat="3" version="4.16.6" id="192.168.1.23:11000" volume="-1" name="Fixed Output" model="CI580" modelName="CI 580" brand="NAD" mac="90:56:82:00:00:07"></SyncStatus>`
 
 /** A player that reports no MAC, so identity has to be persisted instead. */
 export const SYNC_STATUS_NO_MAC = `<?xml version="1.0" encoding="UTF-8"?>

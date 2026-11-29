@@ -54,8 +54,8 @@ describe('the plugin entry point', () => {
     const device = schema.schema.properties.devices.items.properties
 
     for (const [field, accept, reject] of [
-      ['id', '90:56:82:0A:00:02:11010', '../../etc/passwd'],
-      ['host', '192.168.4.11', 'not a host'],
+      ['id', '90:56:82:00:00:02:11010', '../../etc/passwd'],
+      ['host', '192.168.1.11', 'not a host'],
     ] as const) {
       const pattern = device[field]?.pattern
       expect(pattern).toEqual(expect.any(String))

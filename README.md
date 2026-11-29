@@ -68,9 +68,9 @@ Or in `config.json`:
       "name": "BluOS",
       "devices": [
         {
-          "id": "90:56:82:0A:00:01:11000",
+          "id": "90:56:82:00:00:01:11000",
           "name": "Study",
-          "host": "192.168.4.10",
+          "host": "192.168.1.10",
           "port": 11000,
           "volumeSlider": true,
           "mute": true,

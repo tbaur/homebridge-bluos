@@ -18,7 +18,7 @@ describe('VolumePresetAccessory', () => {
     await test.service('Switch').getCharacteristic('On').write(true)
 
     expect(test.client.setVolume)
-      .toHaveBeenCalledWith({ host: '192.168.4.11', port: 11_000 }, 30, { tellSlaves: false })
+      .toHaveBeenCalledWith({ host: '192.168.1.11', port: 11_000 }, 30, { tellSlaves: false })
     expect(test.log.calls.some((line) => line === 'info Bedtime Volume: SET 30')).toBe(true)
   })
 

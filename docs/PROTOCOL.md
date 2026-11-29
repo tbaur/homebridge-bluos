@@ -30,11 +30,11 @@ The state read. Volume, mute and grouping all come from here.
 A recorded response from a NAD C658, complete apart from line wrapping. The wire form is one line, and the addresses and the MAC are pseudonymised, as everything in [`tests/fixtures`](../tests/fixtures) is:
 
 ```xml
-<SyncStatus etag="9" syncStat="9" version="4.16.6" id="192.168.4.10:11000"
+<SyncStatus etag="9" syncStat="9" version="4.16.6" id="192.168.1.10:11000"
             db="-42" volume="41" name="Amplifier" model="C658" modelName="C658"
             class="streamer" icon="/images/players/C658_nt.png" brand="NAD"
             schemaVersion="34" initialized="true"
-            mac="90:56:82:0A:00:01"><bluetoothOutput></bluetoothOutput></SyncStatus>
+            mac="90:56:82:00:00:01"><bluetoothOutput></bluetoothOutput></SyncStatus>
 ```
 
 | Attribute | Meaning |
@@ -87,8 +87,8 @@ On a two-zone CI S2, both zones report the same chassis NIC, but the secondary a
 
 | Zone | Endpoint | `mac` as reported |
 | --- | --- | --- |
-| One | `:11000` | `90:56:82:0A:00:02` |
-| Two | `:11010` | `90:56:82:0A:00:02:11010` |
+| One | `:11000` | `90:56:82:00:00:02` |
+| Two | `:11010` | `90:56:82:00:00:02:11010` |
 
 The MAC alone is therefore ambiguous across zones. Identity is derived as `MAC:port` (`api/identity.ts`), using the zone's own control port, which is stable across firmware updates and DHCP lease changes alike.
 
@@ -130,9 +130,9 @@ The role comes from the last `/SyncStatus`, so ungrouping takes effect on the ne
 Recorded from two zones of one CI S2 while grouped, on firmware 4.16.6. The leader lists one `<slave>` per follower and gains a display-only `group` attribute:
 
 ```xml
-<SyncStatus etag="101" id="192.168.4.14:11000" volume="60"
-            name="Zone Three" group="Zone Three+Zone Four" mac="90:56:82:0A:00:05">
-  <slave id="192.168.4.14" port="11010" name="Zone Four" model="CI-S2" icon="…"></slave>
+<SyncStatus etag="101" id="192.168.1.14:11000" volume="60"
+            name="Zone Three" group="Zone Three+Zone Four" mac="90:56:82:00:00:05">
+  <slave id="192.168.1.14" port="11010" name="Zone Four" model="CI-S2" icon="…"></slave>
   <pairWithSub></pairWithSub>
 </SyncStatus>
 ```
@@ -140,9 +140,9 @@ Recorded from two zones of one CI S2 while grouped, on firmware 4.16.6. The lead
 The follower names its leader, with the port as an attribute instead of in the text:
 
 ```xml
-<SyncStatus etag="108" id="192.168.4.14:11010" volume="60"
-            name="Zone Four" mac="90:56:82:0A:00:05:11010">
-  <master port="11000">192.168.4.14</master>
+<SyncStatus etag="108" id="192.168.1.14:11010" volume="60"
+            name="Zone Four" mac="90:56:82:00:00:05:11010">
+  <master port="11000">192.168.1.14</master>
 </SyncStatus>
 ```
 
@@ -175,7 +175,7 @@ This is also why the plugin has no maximum-volume setting of its own. Level 100 
 Restarts a player. It is the only write in the whole API that uses POST, the only one that answers HTML instead of XML, and the only one addressed without a BluOS port. That is why `api/http.ts` carries a second method for it alone, and why `BluOSClient.reboot` takes a host instead of an endpoint.
 
 ```
-POST http://192.168.4.14/reboot
+POST http://192.168.1.14/reboot
 Content-Type: application/x-www-form-urlencoded
 
 noheader=0&yes=1
@@ -230,7 +230,7 @@ The uptime reset is what makes this a hardware reboot and not a service restart.
 [`scripts/reboot.js`](../scripts/reboot.js) sends one candidate per run and uses uptime as the arbiter, because a 200 proves nothing on its own: a request that answers cleanly while uptime keeps counting up has done nothing.
 
 ```bash
-node scripts/reboot.js --host 192.168.4.14:11010 --variant hard-noport --watch 11000,11010 --confirm
+node scripts/reboot.js --host 192.168.1.14:11010 --variant hard-noport --watch 11000,11010 --confirm
 ```
 
 Two things the script has to get right. Each one produces a confident wrong answer if you get it wrong.

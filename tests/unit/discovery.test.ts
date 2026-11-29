@@ -117,18 +117,18 @@ const ZONE_TWO = 'Zone Two._musp._tcp.local'
 
 /** A full, well-behaved answer for a two-zone chassis. */
 const twoZoneChassis = [{
-  remote: { address: '192.168.4.11' },
+  remote: { address: '192.168.1.11' },
   packet: {
     answers: [
       ptr('_musc._tcp.local', ZONE_ONE),
       ptr('_musp._tcp.local', ZONE_TWO),
     ],
     additionals: [
-      srv(ZONE_ONE, 'ci-s2.local', 11_000),
-      srv(ZONE_TWO, 'ci-s2.local', 11_010),
-      txt(ZONE_ONE, ['model=CI-S2', 'mac=9056820A0002', 'zs=false']),
+      srv(ZONE_ONE, 'player-1.local', 11_000),
+      srv(ZONE_TWO, 'player-1.local', 11_010),
+      txt(ZONE_ONE, ['model=CI-S2', 'mac=905682000002', 'zs=false']),
       txt(ZONE_TWO, ['model=CI-S2', 'zs=true']),
-      a('ci-s2.local', '192.168.4.11'),
+      a('player-1.local', '192.168.1.11'),
     ],
   },
 }]
@@ -200,8 +200,8 @@ describe('BluOSDiscovery', () => {
   it('finds both zones of a chassis, each on the port its SRV record gives', async () => {
     const session = new FakeMdns(twoZoneChassis)
     const test = discovery(session, {
-      '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
-      '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
+      '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+      '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
     })
 
     const players = await discoverNow(test.instance)
@@ -226,31 +226,31 @@ describe('BluOSDiscovery', () => {
   it('derives identity from MAC and port, not from the address', async () => {
     const session = new FakeMdns(twoZoneChassis)
     const test = discovery(session, {
-      '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
-      '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
+      '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+      '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
     })
 
     const players = await discoverNow(test.instance)
 
     expect(players.map((player) => player.id)).toEqual([
-      '90:56:82:0A:00:02:11000',
-      '90:56:82:0A:00:02:11010',
+      '90:56:82:00:00:02:11000',
+      '90:56:82:00:00:02:11010',
     ])
     expect(players.every((player) => !player.id.includes('192.168'))).toBe(true)
   })
 
   it('reports what the settings page needs to offer sensible defaults', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.13' },
+      remote: { address: '192.168.1.13' },
       packet: {
         answers: [ptr('_musc._tcp.local', 'Portable._musc._tcp.local')],
         additionals: [
-          srv('Portable._musc._tcp.local', 'flex.local', 11_000),
-          a('flex.local', '192.168.4.13'),
+          srv('Portable._musc._tcp.local', 'player-2.local', 11_000),
+          a('player-2.local', '192.168.1.13'),
         ],
       },
     }])
-    const test = discovery(session, { '192.168.4.13:11000': SYNC_STATUS_BATTERY })
+    const test = discovery(session, { '192.168.1.13:11000': SYNC_STATUS_BATTERY })
 
     const [player] = await discoverNow(test.instance)
 
@@ -266,16 +266,16 @@ describe('BluOSDiscovery', () => {
 
   it('flags a fixed-output player, so the UI can refuse to offer it a slider', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.23' },
+      remote: { address: '192.168.1.23' },
       packet: {
         answers: [ptr('_musc._tcp.local', 'Fixed._musc._tcp.local')],
         additionals: [
-          srv('Fixed._musc._tcp.local', 'ci580.local', 11_000),
-          a('ci580.local', '192.168.4.23'),
+          srv('Fixed._musc._tcp.local', 'player-3.local', 11_000),
+          a('player-3.local', '192.168.1.23'),
         ],
       },
     }])
-    const test = discovery(session, { '192.168.4.23:11000': SYNC_STATUS_FIXED_VOLUME })
+    const test = discovery(session, { '192.168.1.23:11000': SYNC_STATUS_FIXED_VOLUME })
 
     const [player] = await discoverNow(test.instance)
 
@@ -284,23 +284,23 @@ describe('BluOSDiscovery', () => {
 
   it('falls back to the responder\'s address when no A record is offered', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.11' },
+      remote: { address: '192.168.1.11' },
       packet: {
         answers: [ptr('_musc._tcp.local', ZONE_ONE)],
-        additionals: [srv(ZONE_ONE, 'ci-s2.local', 11_000)],
+        additionals: [srv(ZONE_ONE, 'player-1.local', 11_000)],
       },
     }])
-    const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+    const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
     const players = await discoverNow(test.instance)
 
     expect(players).toHaveLength(1)
-    expect(players[0]?.host).toBe('192.168.4.11')
+    expect(players[0]?.host).toBe('192.168.1.11')
   })
 
   it('chases a missing SRV record rather than dropping the instance', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.11' },
+      remote: { address: '192.168.1.11' },
       packet: { answers: [ptr('_musc._tcp.local', ZONE_ONE)] },
     }])
     const test = discovery(session, {})
@@ -313,10 +313,10 @@ describe('BluOSDiscovery', () => {
 
   it('skips an instance whose port never arrives', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.11' },
+      remote: { address: '192.168.1.11' },
       packet: { answers: [ptr('_musc._tcp.local', ZONE_ONE)] },
     }])
-    const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+    const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
     // Without an SRV record the zone's port is unknown, and guessing 11000 would
     // silently attach a secondary zone to the wrong endpoint.
@@ -362,7 +362,7 @@ describe('BluOSDiscovery', () => {
 
   it('does not offer a player that never answered /SyncStatus', async () => {
     const session = new FakeMdns(twoZoneChassis)
-    const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+    const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
     const players = await discoverNow(test.instance)
 
@@ -372,7 +372,7 @@ describe('BluOSDiscovery', () => {
 
   it('keeps the rest of the fleet when one player is unreachable', async () => {
     const session = new FakeMdns(twoZoneChassis)
-    const test = discovery(session, { '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO })
+    const test = discovery(session, { '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO })
 
     await expect(discoverNow(test.instance)).resolves.toHaveLength(1)
   })
@@ -380,13 +380,13 @@ describe('BluOSDiscovery', () => {
   it('asks each endpoint only once, however many packets repeat it', async () => {
     const session = new FakeMdns([...twoZoneChassis, ...twoZoneChassis])
     const test = discovery(session, {
-      '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
-      '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
+      '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+      '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
     })
 
     await discoverNow(test.instance)
 
-    expect(test.asked.sort()).toEqual(['192.168.4.11:11000', '192.168.4.11:11010'])
+    expect(test.asked.sort()).toEqual(['192.168.1.11:11000', '192.168.1.11:11010'])
   })
 
   it('tears the session down even when nothing was found', async () => {
@@ -431,8 +431,8 @@ describe('BluOSDiscovery', () => {
   it('logs a recoverable warning without abandoning the browse', async () => {
     const session = new FakeMdns(twoZoneChassis)
     const test = discovery(session, {
-      '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
-      '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
+      '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+      '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
     })
 
     const pending = discoverNow(test.instance)
@@ -454,8 +454,8 @@ describe('BluOSDiscovery', () => {
     const session = new FakeMdns(twoZoneChassis)
     session.rejectDestroy(new Error('already closed'))
     const test = discovery(session, {
-      '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
-      '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
+      '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+      '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
     })
 
     await expect(discoverNow(test.instance)).resolves.toHaveLength(2)
@@ -464,48 +464,48 @@ describe('BluOSDiscovery', () => {
 
   it('ignores a TXT entry that is not a key and a value', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.11' },
+      remote: { address: '192.168.1.11' },
       packet: {
         answers: [ptr('_musc._tcp.local', ZONE_ONE)],
         additionals: [
-          srv(ZONE_ONE, 'ci-s2.local', 11_000),
+          srv(ZONE_ONE, 'player-1.local', 11_000),
           // Seen in the field from third-party responders sharing the domain.
-          txt(ZONE_ONE, ['flag', '=leading', 'mac=9056820A0002']),
-          a('ci-s2.local', '192.168.4.11'),
+          txt(ZONE_ONE, ['flag', '=leading', 'mac=905682000002']),
+          a('player-1.local', '192.168.1.11'),
         ],
       },
     }])
-    const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+    const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
     await expect(discoverNow(test.instance)).resolves.toHaveLength(1)
   })
 
   it('reads a TXT record that arrives as plain strings', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.11' },
+      remote: { address: '192.168.1.11' },
       packet: {
         answers: [ptr('_musc._tcp.local', ZONE_ONE)],
         additionals: [
-          srv(ZONE_ONE, 'ci-s2.local', 11_000),
-          { name: ZONE_ONE, type: 'TXT', data: 'mac=9056820A0002' } as Answer,
-          a('ci-s2.local', '192.168.4.11'),
+          srv(ZONE_ONE, 'player-1.local', 11_000),
+          { name: ZONE_ONE, type: 'TXT', data: 'mac=905682000002' } as Answer,
+          a('player-1.local', '192.168.1.11'),
         ],
       },
     }])
-    const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+    const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
     await expect(discoverNow(test.instance)).resolves.toHaveLength(1)
   })
 
   it('falls back to the default port when the SRV record gives none', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.11' },
+      remote: { address: '192.168.1.11' },
       packet: {
         answers: [ptr('_musc._tcp.local', ZONE_ONE)],
-        additionals: [srv(ZONE_ONE, 'ci-s2.local', 0), a('ci-s2.local', '192.168.4.11')],
+        additionals: [srv(ZONE_ONE, 'player-1.local', 0), a('player-1.local', '192.168.1.11')],
       },
     }])
-    const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+    const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
     await expect(discoverNow(test.instance)).resolves.toMatchObject([{ port: 11_000 }])
   })
@@ -516,10 +516,10 @@ describe('BluOSDiscovery', () => {
       remote: { address: 'fe80::1' },
       packet: {
         answers: [ptr('_musc._tcp.local', ZONE_ONE)],
-        additionals: [srv(ZONE_ONE, 'ci-s2.local', 11_000)],
+        additionals: [srv(ZONE_ONE, 'player-1.local', 11_000)],
       },
     }])
-    const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+    const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
     await expect(discoverNow(test.instance)).resolves.toEqual([])
     expect(test.log.calls.some((line) => line.includes('no IPv4 address'))).toBe(true)
@@ -527,20 +527,20 @@ describe('BluOSDiscovery', () => {
 
   it('reports a player with no readable MAC without an identity', async () => {
     const session = new FakeMdns([{
-      remote: { address: '192.168.4.11' },
+      remote: { address: '192.168.1.11' },
       packet: {
         answers: [ptr('_musp._tcp.local', ZONE_TWO)],
         additionals: [
-          srv(ZONE_TWO, 'ci-s2.local', 11_010),
+          srv(ZONE_TWO, 'player-1.local', 11_010),
           txt(ZONE_TWO, ['model=CI-S2']),
-          a('ci-s2.local', '192.168.4.11'),
+          a('player-1.local', '192.168.1.11'),
         ],
       },
     }])
     // A body with no `mac` attribute at all, which is what a player behind a
     // proxy looks like. The UI mints a generated id for these.
     const test = discovery(session, {
-      '192.168.4.11:11010': '<SyncStatus etag="1" name="Zone Two" volume="30"/>',
+      '192.168.1.11:11010': '<SyncStatus etag="1" name="Zone Two" volume="30"/>',
     })
 
     await expect(discoverNow(test.instance)).resolves.toMatchObject([{ id: '', name: 'Zone Two' }])
@@ -549,32 +549,32 @@ describe('BluOSDiscovery', () => {
   it('names a nameless player after its address', async () => {
     const session = new FakeMdns(twoZoneChassis)
     const test = discovery(session, {
-      '192.168.4.11:11000': '<SyncStatus etag="1" volume="30"/>',
+      '192.168.1.11:11000': '<SyncStatus etag="1" volume="30"/>',
     })
 
     await expect(discoverNow(test.instance))
-      .resolves.toMatchObject([{ name: '192.168.4.11:11000' }])
+      .resolves.toMatchObject([{ name: '192.168.1.11:11000' }])
   })
 
   describe('resolveEndpoint', () => {
     it('finds the current address of a known player', async () => {
       const session = new FakeMdns(twoZoneChassis)
       const test = discovery(session, {
-        '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
-        '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
+        '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+        '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
       })
 
-      await expect(resolveNow(test.instance, '90:56:82:0A:00:02:11010'))
-        .resolves.toEqual({ host: '192.168.4.11', port: 11_010 })
+      await expect(resolveNow(test.instance, '90:56:82:00:00:02:11010'))
+        .resolves.toEqual({ host: '192.168.1.11', port: 11_010 })
     })
 
     it('returns nothing for a player that is not on the network', async () => {
       const session = new FakeMdns(twoZoneChassis)
       const test = discovery(session, {
-        '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+        '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
       })
 
-      await expect(resolveNow(test.instance, '90:56:82:0A:00:0F:11000'))
+      await expect(resolveNow(test.instance, '90:56:82:00:00:0F:11000'))
         .resolves.toBeUndefined()
     })
   })
@@ -586,12 +586,12 @@ describe('BluOSDiscovery', () => {
       // decide how many sockets this plugin opens at one moment.
       const many = Array.from({ length: 30 }, (_unused, index) => index)
       const session = new FakeMdns([{
-        remote: { address: '192.168.4.11' },
+        remote: { address: '192.168.1.11' },
         packet: {
           answers: many.map((index) => ptr('_musc._tcp.local', `Zone ${index}._musc._tcp.local`)),
           additionals: [
-            ...many.map((index) => srv(`Zone ${index}._musc._tcp.local`, 'ci-s2.local', 11_000 + index)),
-            a('ci-s2.local', '192.168.4.11'),
+            ...many.map((index) => srv(`Zone ${index}._musc._tcp.local`, 'player-1.local', 11_000 + index)),
+            a('player-1.local', '192.168.1.11'),
           ],
         },
       }])
@@ -615,12 +615,12 @@ describe('BluOSDiscovery', () => {
     it('stops verifying past the candidate ceiling, and says so', async () => {
       const many = Array.from({ length: 70 }, (_unused, index) => index)
       const session = new FakeMdns([{
-        remote: { address: '192.168.4.11' },
+        remote: { address: '192.168.1.11' },
         packet: {
           answers: many.map((index) => ptr('_musc._tcp.local', `Zone ${index}._musc._tcp.local`)),
           additionals: [
             ...many.map((index) => srv(`Zone ${index}._musc._tcp.local`, `host-${index}.local`, 11_000)),
-            ...many.map((index) => a(`host-${index}.local`, `192.168.4.${index + 10}`)),
+            ...many.map((index) => a(`host-${index}.local`, `192.168.1.${index + 10}`)),
           ],
         },
       }])
@@ -634,29 +634,29 @@ describe('BluOSDiscovery', () => {
 
     it('ignores SRV and TXT records for services it did not browse', async () => {
       const session = new FakeMdns([{
-        remote: { address: '192.168.4.11' },
+        remote: { address: '192.168.1.11' },
         packet: {
           answers: [ptr('_musc._tcp.local', ZONE_ONE)],
           additionals: [
-            srv(ZONE_ONE, 'ci-s2.local', 11_000),
+            srv(ZONE_ONE, 'player-1.local', 11_000),
             srv('Printer._ipp._tcp.local', 'printer.local', 631),
             txt('Printer._ipp._tcp.local', ['rp=ipp/print']),
-            a('ci-s2.local', '192.168.4.11'),
+            a('player-1.local', '192.168.1.11'),
           ],
         },
       }])
-      const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+      const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
       const players = await discoverNow(test.instance)
 
       expect(players.map((player) => player.port)).toEqual([11_000])
-      expect(test.asked).toEqual(['192.168.4.11:11000'])
+      expect(test.asked).toEqual(['192.168.1.11:11000'])
     })
 
     it('abandons a browse in flight when it is cancelled', async () => {
       const session = new FakeMdns(twoZoneChassis)
       const test = discovery(session, {
-        '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+        '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
       })
 
       // A browse window is a referenced timer holding a bound socket, so a
@@ -681,26 +681,26 @@ describe('BluOSDiscovery', () => {
   describe('probe', () => {
     it('confirms a manually entered address', async () => {
       const session = new FakeMdns([])
-      const test = discovery(session, { '192.168.4.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO })
+      const test = discovery(session, { '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO })
 
-      const player = await test.instance.probe({ host: '192.168.4.11', port: 11_010 })
+      const player = await test.instance.probe({ host: '192.168.1.11', port: 11_010 })
 
-      expect(player).toMatchObject({ name: 'Zone Two', id: '90:56:82:0A:00:02:11010' })
+      expect(player).toMatchObject({ name: 'Zone Two', id: '90:56:82:00:00:02:11010' })
     })
 
     it('returns nothing when the address does not answer', async () => {
       const session = new FakeMdns([])
       const test = discovery(session, {})
 
-      await expect(test.instance.probe({ host: '192.168.4.99', port: 11_000 }))
+      await expect(test.instance.probe({ host: '192.168.1.99', port: 11_000 }))
         .resolves.toBeUndefined()
     })
 
     it('does not touch mDNS at all', async () => {
       const session = new FakeMdns([])
-      const test = discovery(session, { '192.168.4.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
+      const test = discovery(session, { '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE })
 
-      await test.instance.probe({ host: '192.168.4.11', port: 11_000 })
+      await test.instance.probe({ host: '192.168.1.11', port: 11_000 })
 
       expect(session.queries).toEqual([])
     })

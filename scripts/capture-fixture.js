@@ -9,7 +9,7 @@
  * it would. Read-only: no control endpoint is called.
  *
  *   node scripts/capture-fixture.js
- *   node scripts/capture-fixture.js --host 192.168.4.10:11010 --label muted
+ *   node scripts/capture-fixture.js --host 192.168.1.10:11010 --label muted
  *
  * Captures land in `tests/fixtures/raw/`, which is git-ignored, because a raw body
  * carries your MAC addresses, IP addresses and room names. Run

@@ -10,8 +10,8 @@ Addresses, MAC addresses and player names were substituted consistently before t
 
 | Recorded | Committed |
 | --- | --- |
-| LAN addresses | `192.168.4.0/24`; the recorded corpus uses `.10`–`.15`, and the synthesised bodies in `responses.ts` and the tests use other hosts in the same range |
-| MAC addresses | `90:56:82:0A:00:0n`, keeping the real Bluesound OUI |
+| LAN addresses | `192.168.1.0/24`; the recorded corpus uses `.10`–`.15`, and the synthesised bodies in `responses.ts` and the tests use other hosts in the same range |
+| MAC addresses | `90:56:82:00:00:0n`, keeping the real Bluesound OUI |
 | Player names | `Amplifier`, `Zone One`–`Zone Four`, `Soundbar`, `Paired Speaker`, `Portable Speaker` |
 
 To add or re-record a case, use the maintenance scripts rather than doing it by hand — they capture into a git-ignored directory and refuse to finish if a real value survived the substitution:

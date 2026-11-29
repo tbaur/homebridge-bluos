@@ -13,7 +13,7 @@
  * plugin derived:
  *
  *   node scripts/grouping.js
- *   node scripts/grouping.js --host 192.168.4.10
+ *   node scripts/grouping.js --host 192.168.1.10
  *
  * A disagreement between the two lines per zone is a bug worth a fixture. So is a
  * zone that is not in a group reporting one: that is how `zoneMaster="true"` was

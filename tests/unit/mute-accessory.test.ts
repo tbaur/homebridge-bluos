@@ -16,7 +16,7 @@ describe('MuteAccessory', () => {
     await test.service('Switch').getCharacteristic('On').write(true)
 
     expect(test.client.setMute)
-      .toHaveBeenCalledWith({ host: '192.168.4.11', port: 11_000 }, true, { tellSlaves: false })
+      .toHaveBeenCalledWith({ host: '192.168.1.11', port: 11_000 }, true, { tellSlaves: false })
     expect(test.log.calls.some((line) => line === 'info Zone One Mute: ON')).toBe(true)
   })
 

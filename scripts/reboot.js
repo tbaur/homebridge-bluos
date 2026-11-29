@@ -31,8 +31,8 @@
  * stopped answering", which matters because a player that merely dropped its
  * network for a moment looks identical on `/SyncStatus`.
  *
- *   node scripts/reboot.js --host 192.168.4.14:11010 --variant hard-port --confirm
- *   node scripts/reboot.js --host 192.168.4.14:11010 --variant hard-port \
+ *   node scripts/reboot.js --host 192.168.1.14:11010 --variant hard-port --confirm
+ *   node scripts/reboot.js --host 192.168.1.14:11010 --variant hard-port \
  *     --watch 11000,11010 --confirm
  *
  * Output describes your network: player names, addresses and MAC addresses.

@@ -45,15 +45,15 @@ Reboot is the only BluOS command that is a POST instead of a GET, and the only o
 Half the question needs no reboot at all. A plain `GET` shows which paths exist on which ports:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://192.168.4.14/reboot        # 200
-curl -s -o /dev/null -w '%{http_code}\n' http://192.168.4.14:11010/reboot  # 404
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.14/reboot        # 200
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.14:11010/reboot  # 404
 ```
 
 Start there. Only reach for the destructive run to confirm that a request actually restarts the box:
 
 ```bash
 npm run build
-node scripts/reboot.js --host 192.168.4.14:11010 --variant hard-noport --watch 11000,11010 --confirm
+node scripts/reboot.js --host 192.168.1.14:11010 --variant hard-noport --watch 11000,11010 --confirm
 ```
 
 Four variants, one per run, so nothing is ambiguous about which request caused what:
@@ -75,7 +75,7 @@ Record anything new in [docs/PROTOCOL.md](../docs/PROTOCOL.md), including any va
 
 ```bash
 # Put the player in the state you want to record first, in the BluOS app.
-node scripts/capture-fixture.js --host 192.168.4.10:11010 --label muted
+node scripts/capture-fixture.js --host 192.168.1.10:11010 --label muted
 node scripts/pseudonymise.js --map ~/bluos.map.json
 ```
 
@@ -88,8 +88,8 @@ A JSON file of *your* real values, so it must never be committed. Keep it outsid
 ```json
 {
   "substitutions": [
-    ["<your player's address>", "192.168.4.10"],
-    ["<your player's MAC>", "90:56:82:0A:00:01"],
+    ["<your player's address>", "192.168.1.10"],
+    ["<your player's MAC>", "90:56:82:00:00:01"],
     ["<your player's name>", "Zone One"]
   ],
   "rename": [

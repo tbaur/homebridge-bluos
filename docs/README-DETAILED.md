@@ -120,9 +120,9 @@ Only one `BluOS` platform block is supported (`singular` in the schema). It can 
       "name": "BluOS",
       "devices": [
         {
-          "id": "90:56:82:0A:00:01:11000",
+          "id": "90:56:82:00:00:01:11000",
           "name": "Study",
-          "host": "192.168.4.10",
+          "host": "192.168.1.10",
           "port": 11000,
           "volumeSlider": true,
           "mute": true,
@@ -133,9 +133,9 @@ Only one `BluOS` platform block is supported (`singular` in the schema). It can 
           ]
         },
         {
-          "id": "90:56:82:0A:00:02:11010",
+          "id": "90:56:82:00:00:02:11010",
           "name": "Library",
-          "host": "192.168.4.11",
+          "host": "192.168.1.11",
           "port": 11010,
           "volumeSlider": true
         }
@@ -175,8 +175,8 @@ Startup:
 A player that moved to a new address:
 
 ```text
-[BluOS] Library Volume [90:56:82:0A:00:02:11010] is not responding: connect ETIMEDOUT 192.168.4.11:11010
-[BluOS] Library moved to 192.168.4.23:11010
+[BluOS] Library Volume [90:56:82:00:00:02:11010] is not responding: connect ETIMEDOUT 192.168.1.11:11010
+[BluOS] Library moved to 192.168.1.23:11010
 ```
 
 The identity in brackets is the player's `id`, so two rooms that happen to share a name are still tellable apart.
@@ -196,14 +196,14 @@ A Reboot All press. Info is the count and the result. Debug names every box.
 
 ```text
 [BluOS] Downstairs Reboot: found 2 device(s), 3 player(s)
-[BluOS] Downstairs Reboot: rebooting 2 box(es) carrying 3 player(s): 192.168.4.11 (Zone One, Zone Two); 192.168.4.12 (Kitchen)
+[BluOS] Downstairs Reboot: rebooting 2 box(es) carrying 3 player(s): 192.168.1.11 (Zone One, Zone Two); 192.168.1.12 (Kitchen)
 [BluOS] Downstairs Reboot: 2 of 2 device(s) rebooted
 ```
 
 The middle line is debug. A box that did not take the request is a warning:
 
 ```text
-[BluOS] Downstairs Reboot: could not reboot 192.168.4.11 (Zone One, Zone Two): connect EHOSTUNREACH
+[BluOS] Downstairs Reboot: could not reboot 192.168.1.11 (Zone One, Zone Two): connect EHOSTUNREACH
 [BluOS] Downstairs Reboot: 1 of 2 device(s) rebooted
 ```
 
@@ -211,7 +211,7 @@ A box that is already restarting is skipped rather than warned about, and the to
 
 ```text
 [BluOS] Downstairs Reboot: found 2 device(s), 3 player(s)
-[BluOS] Downstairs Reboot: skipping 1 device(s) already restarting: 192.168.4.11
+[BluOS] Downstairs Reboot: skipping 1 device(s) already restarting: 192.168.1.11
 [BluOS] Downstairs Reboot: 1 of 1 device(s) rebooted
 ```
 
