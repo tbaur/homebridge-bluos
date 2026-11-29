@@ -56,6 +56,11 @@ export declare class DevicePoller {
     /** Incremented by every local write, to invalidate responses that predate it. */
     private generation;
     private consecutiveFailures;
+    /**
+     * When the last address lookup started, on the monotonic clock. Minus
+     * infinity means never: that clock starts near zero when the process does, so
+     * a zero here would hold back the first lookup for a minute after launch.
+     */
     private lastRediscoveryAt;
     private stopped;
     private loop;

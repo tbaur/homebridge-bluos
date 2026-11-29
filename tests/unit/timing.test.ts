@@ -10,7 +10,14 @@
  * and the process ended. The reference semantics are the behaviour under test.
  */
 
-import { interruptibleSleep, raceTimeout, sleep, TIMED_OUT } from '../../src/utils/timing'
+import {
+  interruptibleSleep,
+  monotonicNow,
+  raceTimeout,
+  sleep,
+  sleepUnlessAborted,
+  TIMED_OUT,
+} from '../../src/utils/timing'
 
 describe('sleep', () => {
   it('resolves after the delay', async () => {
@@ -98,5 +105,72 @@ describe('raceTimeout', () => {
     const after = process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length
 
     expect(after).toBeLessThanOrEqual(before)
+  })
+})
+
+describe('monotonicNow', () => {
+  it('does not follow the wall clock backwards', () => {
+    // NTP can step Date.now() back. A slot recorded before the step would then
+    // sit in the future and stall every request waiting for it.
+    const before = monotonicNow()
+    const wall = jest.spyOn(Date, 'now').mockReturnValue(0)
+
+    const after = monotonicNow()
+    wall.mockRestore()
+
+    expect(after).toBeGreaterThanOrEqual(before)
+  })
+})
+
+describe('sleepUnlessAborted', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it('waits the full time when nothing aborts it', async () => {
+    let done = false
+    const pending = sleepUnlessAborted(1_000, new AbortController().signal).then(() => {
+      done = true
+    })
+
+    await jest.advanceTimersByTimeAsync(999)
+    expect(done).toBe(false)
+    await jest.advanceTimersByTimeAsync(1)
+    await pending
+    expect(done).toBe(true)
+  })
+
+  it('returns as soon as the signal aborts, leaving no timer behind', async () => {
+    const abort = new AbortController()
+    const pending = sleepUnlessAborted(60_000, abort.signal)
+
+    abort.abort()
+    await pending
+
+    expect(jest.getTimerCount()).toBe(0)
+  })
+
+  it('returns at once for a signal that has already aborted', async () => {
+    const abort = new AbortController()
+    abort.abort()
+
+    await sleepUnlessAborted(60_000, abort.signal)
+
+    expect(jest.getTimerCount()).toBe(0)
+  })
+
+  it('is a plain sleep without a signal', async () => {
+    let done = false
+    const pending = sleepUnlessAborted(500).then(() => {
+      done = true
+    })
+
+    await jest.advanceTimersByTimeAsync(500)
+    await pending
+    expect(done).toBe(true)
   })
 })

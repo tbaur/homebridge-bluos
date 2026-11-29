@@ -419,6 +419,23 @@ describe('BluOSPlatform', () => {
       expect(test.updated[0]).toHaveLength(2)
     })
 
+    it('still registers the others when one accessory fails to set up', () => {
+      // Registration is one batched call, so a throw that escaped the loop would
+      // keep every accessory built before it out of HomeKit as well.
+      const test = build({ devices: [device] })
+      const target = test.platform as unknown as { createAccessory: (...args: unknown[]) => unknown }
+      jest.spyOn(target, 'createAccessory').mockImplementationOnce(() => {
+        throw new Error('HAP refused the service')
+      })
+
+      test.launch()
+
+      expect(test.registered.map((accessory) => accessory.displayName)).toEqual(['Zone One Mute'])
+      expect(test.log.calls.some((line) => line.startsWith('warn')
+        && line.includes('could not set up Zone One Volume'))).toBe(true)
+      expect(test.log.calls.some((line) => line.includes('failed to start'))).toBe(false)
+    })
+
     it('registers every new accessory in one call at launch', () => {
       const test = build({ devices: [device] })
 
@@ -1010,7 +1027,7 @@ describe('BluOSPlatform', () => {
       test.launch()
       test.platform.expectReboot(device.host)
 
-      jest.setSystemTime(Date.now() + REBOOT_GRACE_MS + 1)
+      jest.spyOn(performance, 'now').mockReturnValue(performance.now() + REBOOT_GRACE_MS + 1)
 
       expect(test.platform.isRebooting(device.host)).toBe(false)
     })
@@ -1023,7 +1040,7 @@ describe('BluOSPlatform', () => {
       // advancing timers. Advancing them fires the poller stagger and starts a
       // real poll loop, which breaks this file's "timers are held" invariant
       // and leaves a handle open that stops Jest exiting.
-      jest.setSystemTime(Date.now() + REBOOT_GRACE_MS + 1)
+      jest.spyOn(performance, 'now').mockReturnValue(performance.now() + REBOOT_GRACE_MS + 1)
 
       test.platform['reportUnavailable'](device.id, timeout())
 

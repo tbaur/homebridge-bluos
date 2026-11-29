@@ -208,7 +208,8 @@ describe('shared accessory behaviour', () => {
     it('warns again once the silence has gone on long enough', () => {
       const test = harness()
       const accessory = new VolumeAccessory(test)
-      const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000)
+      // The monotonic clock, not the wall clock: an NTP step must not reset this.
+      const clock = jest.spyOn(performance, 'now').mockReturnValue(1_000)
       accessory.noteUnreachable(new Error('host is down'))
 
       clock.mockReturnValue(1_000 + POLL_FAILURE_REWARN_MS + 1)

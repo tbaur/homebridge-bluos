@@ -282,7 +282,7 @@ class BluOSPlatform {
     startSweep(options) {
         const wanted = options.complete ? undefined : new Set(this.devices.map((device) => device.id));
         const players = this.discovery.discover(this.discoveryTimeoutSec, wanted === undefined ? {} : { wanted });
-        this.latestSweep = { startedAt: Date.now(), players };
+        this.latestSweep = { startedAt: (0, utils_1.monotonicNow)(), players };
         return players;
     }
     /**
@@ -295,7 +295,7 @@ class BluOSPlatform {
      * one sweep per interval, and no player is handed a sweep it has already seen.
      */
     async findPlayer(deviceId) {
-        const now = Date.now();
+        const now = (0, utils_1.monotonicNow)();
         const previous = this.lastAddressLookup.get(deviceId);
         this.lastAddressLookup.set(deviceId, now);
         const freshAfter = previous ?? now - settings_1.REDISCOVERY_MIN_INTERVAL_MS;
@@ -406,12 +406,25 @@ class BluOSPlatform {
                 continue;
             }
             const existing = this.restored.get(uuid) ?? this.findByIdentity(accessory, claimed);
-            if (existing === undefined) {
-                created.push(this.createAccessory(uuid, accessory, device));
-                continue;
+            // One at a time: registration is batched below, so an escaping throw here
+            // would keep every accessory built before it out of HomeKit too.
+            try {
+                if (existing === undefined) {
+                    created.push(this.createAccessory(uuid, accessory, device));
+                    continue;
+                }
+                // Claimed before the attempt, so a cached accessory that fails to set up
+                // is kept as No Response rather than unregistered below.
+                claimed.add(existing.UUID);
+                adopted.push(this.adoptAccessory(existing, uuid, accessory, device));
             }
-            claimed.add(existing.UUID);
-            adopted.push(this.adoptAccessory(existing, uuid, accessory, device));
+            catch (error) {
+                this.log.warn(`could not set up ${(0, utils_1.forLog)(accessory.name)}: ${(0, utils_1.describeError)(error)}`);
+                this.log.debug((0, utils_1.describeErrorStack)(error));
+                if (existing !== undefined) {
+                    this.markAccessoryUnavailable(existing);
+                }
+            }
         }
         // One call each rather than one per accessory: Homebridge rewrites its whole
         // cache file on every call. See persistContext.

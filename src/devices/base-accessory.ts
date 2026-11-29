@@ -36,7 +36,14 @@ import type {
   RefreshReason,
   RefreshableAccessory,
 } from '../types'
-import { describeError, forDisplay, forLog, raceTimeout, TIMED_OUT } from '../utils'
+import {
+  describeError,
+  forDisplay,
+  forLog,
+  monotonicNow,
+  raceTimeout,
+  TIMED_OUT,
+} from '../utils'
 import type { AccessoryHost } from './host'
 import { requireService, type ServiceConstructor } from './services'
 
@@ -64,7 +71,8 @@ export abstract class BaseAccessory implements RefreshableAccessory {
   private offline = false
 
   /** Throttles repeated warnings about the same persistent failure. */
-  private lastWarningAt = 0
+  /** On the monotonic clock. Minus infinity means never warned. */
+  private lastWarningAt = Number.NEGATIVE_INFINITY
 
   /** Ensures a one-time explanation is logged only once. */
   private readonly warnedOnce = new Set<string>()
@@ -105,7 +113,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
     }
     this.offline = false
     this.observed = true
-    this.lastWarningAt = 0
+    this.lastWarningAt = Number.NEGATIVE_INFINITY
     this.refreshAccessoryInformation(observation)
     this.updateFromObservation(observation, reason)
   }
@@ -120,7 +128,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
   noteUnreachable(error: unknown): void {
     const wasOnline = !this.offline
     this.offline = true
-    const now = Date.now()
+    const now = monotonicNow()
     if (wasOnline || now - this.lastWarningAt > POLL_FAILURE_REWARN_MS) {
       this.lastWarningAt = now
       // The player id is included because two accessories may legitimately share a

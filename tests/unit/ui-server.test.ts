@@ -426,7 +426,7 @@ describe('the configuration UI backend', () => {
       await expect(handler(server, '/probe')({ host: 'player-5.local', port: 11_000 }))
         .rejects.toMatchObject({
           name: 'RequestError',
-          message: 'Could not find player-5.local on the network.',
+          message: 'Could not find an IPv4 address for player-5.local. BluOS players are reached over IPv4.',
         })
       expect(behaviour.probed).toEqual([])
     })

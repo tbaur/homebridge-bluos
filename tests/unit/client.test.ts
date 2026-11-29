@@ -261,6 +261,56 @@ describe('BluOSClient', () => {
       expect(sleeps).toEqual([SAME_RESOURCE_MIN_GAP_MS, 2 * SAME_RESOURCE_MIN_GAP_MS])
     })
 
+    it('drops a request waiting for its slot as soon as it is aborted, and gives the slot back', async () => {
+      // A poll dropped for a write, or for shutdown, must not wait out the rest
+      // of the gap first, nor push the next request a further second back.
+      let now = 1_000_000
+      const sleeps: number[] = []
+      const { calls, httpGet } = recordingHttp(SYNC_STATUS_CI_S2_ZONE_TWO)
+      const client = new BluOSClient({
+        log: logger(),
+        httpGet,
+        now: () => now,
+        sleep: async (ms: number, signal?: AbortSignal) => {
+          sleeps.push(ms)
+          await new Promise<void>((resolve) => {
+            if (signal === undefined) {
+              now += ms
+              resolve()
+              return
+            }
+            signal.addEventListener('abort', () => resolve(), { once: true })
+          })
+        },
+      })
+      await client.readSyncStatus(endpoint)
+
+      const abort = new AbortController()
+      const dropped = client.readSyncStatus(endpoint, abort.signal)
+      abort.abort()
+
+      await expect(dropped).rejects.toThrow('request aborted')
+      expect(calls).toHaveLength(1)
+      now += SAME_RESOURCE_MIN_GAP_MS
+      await client.readSyncStatus(endpoint)
+      expect(sleeps).toEqual([SAME_RESOURCE_MIN_GAP_MS])
+      expect(calls).toHaveLength(2)
+    })
+
+    it('refuses a request whose signal has already aborted, before it claims a slot', async () => {
+      const timing = fakeTiming()
+      const { calls, httpGet } = recordingHttp(SYNC_STATUS_CI_S2_ZONE_TWO)
+      const client = new BluOSClient({ log: logger(), httpGet, ...timing })
+      const abort = new AbortController()
+      abort.abort()
+
+      await expect(client.readSyncStatus(endpoint, abort.signal)).rejects.toThrow(/aborted/)
+      await client.readSyncStatus(endpoint)
+
+      expect(calls).toHaveLength(1)
+      expect(timing.sleeps).toEqual([])
+    })
+
     it('spaces consecutive control calls', async () => {
       const timing = fakeTiming()
       const { httpGet } = recordingHttp(VOLUME_CI_S2_ZONE_TWO)

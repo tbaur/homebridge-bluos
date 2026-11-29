@@ -31,6 +31,14 @@ gh api -X POST repos/tbaur/homebridge-bluos/actions/runs/<RUN_ID>/approve
 
 The only way to remove this step is to author the Release PR as a different identity, which needs a GitHub App or a PAT. Neither is set up here, and approving each release is cheaper.
 
+## If the publish job fails
+
+release-please has already tagged `vX.Y.Z` and published the GitHub Release by the time `publish` runs, so a failure there leaves a release that never reached npm. The likeliest cause is the runtime `npm audit` step, when an advisory was published after the Release PR merged.
+
+1. Fix the cause on a branch. For an advisory, bump the affected runtime dependency. Dependabot's `fix:` prefix does this on its own.
+2. Merge it. release-please opens the next Release PR, `vX.Y.Z+1`, and that release publishes normally.
+3. Edit the GitHub Release for `vX.Y.Z` to say it was never published to npm. Do not delete or move the tag: release-please reads it.
+
 ## Read the Release PR diff
 
 A healthy Release PR changes exactly four files: `package.json`, `package-lock.json`, `CHANGELOG.md` and `.release-please-manifest.json`. Every change is a version number or changelog text.

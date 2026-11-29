@@ -43,6 +43,7 @@ export declare abstract class BaseAccessory implements RefreshableAccessory {
     /** True while the player is not answering. */
     private offline;
     /** Throttles repeated warnings about the same persistent failure. */
+    /** On the monotonic clock. Minus infinity means never warned. */
     private lastWarningAt;
     /** Ensures a one-time explanation is logged only once. */
     private readonly warnedOnce;

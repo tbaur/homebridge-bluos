@@ -61,8 +61,10 @@ export interface BluOSClientOptions {
     log: PluginLogger;
     httpGet?: HttpGet;
     httpPost?: HttpPost;
+    /** A clock that only moves forward. Defaults to {@link monotonicNow}. */
     now?: () => number;
-    sleep?: (ms: number) => Promise<void>;
+    /** Waits, returning early once the signal aborts. */
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 /**
  * Talks to BluOS players over the LAN.
@@ -179,6 +181,10 @@ export declare class BluOSClient {
      * lets two callers that arrive inside one gap both read the same last start,
      * sleep the same amount and fire together, which is exactly what the gap
      * forbids. A discovery check and a poll can reach one endpoint that way.
+     *
+     * An abort ends the wait at once rather than after it, and hands the slot back
+     * when nothing has claimed a later one, since no request went out in it. A
+     * poll dropped for a write, or for shutdown, then costs no extra second.
      */
     private waitForSlot;
     /**

@@ -26,6 +26,23 @@
  * For use inside an operation a caller is awaiting.
  */
 export declare function sleep(ms: number): Promise<void>;
+/**
+ * Milliseconds on a clock that only moves forward.
+ *
+ * For every interval this plugin measures: request spacing, the reboot quiet
+ * window, rediscovery and warning intervals. `Date.now()` follows the wall
+ * clock, which NTP can step backwards. A slot recorded before that step would
+ * then sit in the future, and every request waiting for it would stall until
+ * the clock caught up. Only differences between readings mean anything.
+ */
+export declare function monotonicNow(): number;
+/**
+ * Wait, keeping the process alive, but return early if the signal aborts.
+ *
+ * The timer is cleared on abort, so a cancelled request leaves nothing behind
+ * to hold a shutdown open. The caller checks `signal.aborted` afterwards.
+ */
+export declare function sleepUnlessAborted(ms: number, signal?: AbortSignal): Promise<void>;
 /** A wait that can be abandoned before it elapses. */
 export interface InterruptibleSleep {
     /** Resolves when the delay elapses or {@link interrupt} is called. */

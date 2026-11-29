@@ -73,6 +73,7 @@ import {
   describeErrorStack,
   ensureAccessorySerialNumber,
   forLog,
+  monotonicNow,
   newAccessorySerialNumber,
   RebootGrace,
   resolveAccessories,
@@ -377,7 +378,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.discoveryTimeoutSec,
       wanted === undefined ? {} : { wanted },
     )
-    this.latestSweep = { startedAt: Date.now(), players }
+    this.latestSweep = { startedAt: monotonicNow(), players }
     return players
   }
 
@@ -391,7 +392,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
    * one sweep per interval, and no player is handed a sweep it has already seen.
    */
   private async findPlayer(deviceId: string): Promise<Endpoint | undefined> {
-    const now = Date.now()
+    const now = monotonicNow()
     const previous = this.lastAddressLookup.get(deviceId)
     this.lastAddressLookup.set(deviceId, now)
     const freshAfter = previous ?? now - REDISCOVERY_MIN_INTERVAL_MS
@@ -516,12 +517,24 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
         continue
       }
       const existing = this.restored.get(uuid) ?? this.findByIdentity(accessory, claimed)
-      if (existing === undefined) {
-        created.push(this.createAccessory(uuid, accessory, device))
-        continue
+      // One at a time: registration is batched below, so an escaping throw here
+      // would keep every accessory built before it out of HomeKit too.
+      try {
+        if (existing === undefined) {
+          created.push(this.createAccessory(uuid, accessory, device))
+          continue
+        }
+        // Claimed before the attempt, so a cached accessory that fails to set up
+        // is kept as No Response rather than unregistered below.
+        claimed.add(existing.UUID)
+        adopted.push(this.adoptAccessory(existing, uuid, accessory, device))
+      } catch (error) {
+        this.log.warn(`could not set up ${forLog(accessory.name)}: ${describeError(error)}`)
+        this.log.debug(describeErrorStack(error))
+        if (existing !== undefined) {
+          this.markAccessoryUnavailable(existing)
+        }
       }
-      claimed.add(existing.UUID)
-      adopted.push(this.adoptAccessory(existing, uuid, accessory, device))
     }
 
     // One call each rather than one per accessory: Homebridge rewrites its whole

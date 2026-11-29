@@ -33,7 +33,7 @@ import {
   REDISCOVERY_MIN_INTERVAL_MS,
 } from './settings'
 import type { PlayerObservation, PluginLogger, RefreshReason } from './types'
-import { describeError, forLog, interruptibleSleep } from './utils'
+import { describeError, forLog, interruptibleSleep, monotonicNow } from './utils'
 
 /** Collaborators and callbacks for one poller. */
 export interface DevicePollerOptions {
@@ -91,7 +91,12 @@ export class DevicePoller {
 
   private consecutiveFailures = 0
 
-  private lastRediscoveryAt = 0
+  /**
+   * When the last address lookup started, on the monotonic clock. Minus
+   * infinity means never: that clock starts near zero when the process does, so
+   * a zero here would hold back the first lookup for a minute after launch.
+   */
+  private lastRediscoveryAt = Number.NEGATIVE_INFINITY
 
   private stopped = false
 
@@ -332,7 +337,7 @@ export class DevicePoller {
    * multicast sweep on every backoff cycle.
    */
   private async tryRediscovery(): Promise<boolean> {
-    const now = Date.now()
+    const now = monotonicNow()
     if (this.stopped || now - this.lastRediscoveryAt < REDISCOVERY_MIN_INTERVAL_MS) {
       return false
     }

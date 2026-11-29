@@ -37,7 +37,8 @@ class BaseAccessory {
     /** True while the player is not answering. */
     offline = false;
     /** Throttles repeated warnings about the same persistent failure. */
-    lastWarningAt = 0;
+    /** On the monotonic clock. Minus infinity means never warned. */
+    lastWarningAt = Number.NEGATIVE_INFINITY;
     /** Ensures a one-time explanation is logged only once. */
     warnedOnce = new Set();
     /**
@@ -70,7 +71,7 @@ class BaseAccessory {
         }
         this.offline = false;
         this.observed = true;
-        this.lastWarningAt = 0;
+        this.lastWarningAt = Number.NEGATIVE_INFINITY;
         this.refreshAccessoryInformation(observation);
         this.updateFromObservation(observation, reason);
     }
@@ -84,7 +85,7 @@ class BaseAccessory {
     noteUnreachable(error) {
         const wasOnline = !this.offline;
         this.offline = true;
-        const now = Date.now();
+        const now = (0, utils_1.monotonicNow)();
         if (wasOnline || now - this.lastWarningAt > settings_1.POLL_FAILURE_REWARN_MS) {
             this.lastWarningAt = now;
             // The player id is included because two accessories may legitimately share a

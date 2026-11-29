@@ -41,7 +41,7 @@ import {
 } from '../settings'
 import type { PlayerObservation, PluginLogger } from '../types'
 import { ConnectionError, ProtocolError } from '../utils/errors'
-import { sleep as realSleep } from '../utils/timing'
+import { monotonicNow, sleepUnlessAborted } from '../utils/timing'
 import { isValidHost } from '../utils/validators'
 import {
   httpGet as defaultHttpGet,
@@ -90,8 +90,10 @@ export interface BluOSClientOptions {
   log: PluginLogger
   httpGet?: HttpGet
   httpPost?: HttpPost
+  /** A clock that only moves forward. Defaults to {@link monotonicNow}. */
   now?: () => number
-  sleep?: (ms: number) => Promise<void>
+  /** Waits, returning early once the signal aborts. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
 }
 
 /**
@@ -109,7 +111,7 @@ export class BluOSClient {
 
   private readonly now: () => number
 
-  private readonly sleep: (ms: number) => Promise<void>
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>
 
   /** Last request time, keyed by `endpoint|resource`, for the one-second rule. */
   private readonly lastResourceRequest = new Map<string, number>()
@@ -124,8 +126,8 @@ export class BluOSClient {
     this.log = options.log
     this.httpGet = options.httpGet ?? defaultHttpGet
     this.httpPost = options.httpPost ?? defaultHttpPost
-    this.now = options.now ?? Date.now
-    this.sleep = options.sleep ?? realSleep
+    this.now = options.now ?? monotonicNow
+    this.sleep = options.sleep ?? sleepUnlessAborted
   }
 
   /**
@@ -334,8 +336,8 @@ export class BluOSClient {
    * Wait out the API's one-second minimum gap between consecutive requests for
    * the same resource on the same endpoint.
    */
-  private async respectResourceGap(key: string): Promise<void> {
-    await this.waitForSlot(this.lastResourceRequest, key, SAME_RESOURCE_MIN_GAP_MS)
+  private async respectResourceGap(key: string, signal?: AbortSignal): Promise<void> {
+    await this.waitForSlot(this.lastResourceRequest, key, SAME_RESOURCE_MIN_GAP_MS, signal)
   }
 
   /**
@@ -345,14 +347,38 @@ export class BluOSClient {
    * lets two callers that arrive inside one gap both read the same last start,
    * sleep the same amount and fire together, which is exactly what the gap
    * forbids. A discovery check and a poll can reach one endpoint that way.
+   *
+   * An abort ends the wait at once rather than after it, and hands the slot back
+   * when nothing has claimed a later one, since no request went out in it. A
+   * poll dropped for a write, or for shutdown, then costs no extra second.
    */
-  private async waitForSlot(slots: Map<string, number>, key: string, gapMs: number): Promise<void> {
+  private async waitForSlot(
+    slots: Map<string, number>,
+    key: string,
+    gapMs: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (isAborted(signal)) {
+      throw new ConnectionError('request aborted before it started')
+    }
     const now = this.now()
     const last = slots.get(key)
     const start = last === undefined ? now : Math.max(now, last + gapMs)
     slots.set(key, start)
-    if (start > now) {
-      await this.sleep(start - now)
+    if (start <= now) {
+      return
+    }
+    await this.sleep(start - now, signal)
+    // A function call, so the check above does not narrow this one to false.
+    if (isAborted(signal)) {
+      if (slots.get(key) === start) {
+        if (last === undefined) {
+          slots.delete(key)
+        } else {
+          slots.set(key, last)
+        }
+      }
+      throw new ConnectionError('request aborted')
     }
   }
 
@@ -365,12 +391,16 @@ export class BluOSClient {
    * eventually disagree, and the disagreement would be the security regression.
    * It is the same check the settings page and the configuration validator apply.
    */
-  private async prepare(endpoint: Endpoint, resource: string): Promise<string> {
+  private async prepare(
+    endpoint: Endpoint,
+    resource: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
     const target = formatEndpoint(endpoint.host, endpoint.port)
     if (!isValidHost(endpoint.host)) {
       throw new ConnectionError(`refusing to contact an invalid host: ${JSON.stringify(endpoint.host)}`)
     }
-    await this.respectResourceGap(`${target}|${resource}`)
+    await this.respectResourceGap(`${target}|${resource}`, signal)
     return target
   }
 
@@ -382,7 +412,7 @@ export class BluOSClient {
     signal?: AbortSignal
   }): Promise<string> {
     const { endpoint, resource, query, totalTimeoutMs, signal } = request
-    const target = await this.prepare(endpoint, resource)
+    const target = await this.prepare(endpoint, resource, signal)
 
     const search = new URLSearchParams(query).toString()
     const url = `http://${target}/${resource}${search.length > 0 ? `?${search}` : ''}`
@@ -404,4 +434,9 @@ export class BluOSClient {
     }
     return response.body
   }
+}
+
+/** True once the signal has fired. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true
 }

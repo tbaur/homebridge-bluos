@@ -18,7 +18,12 @@
  * authenticated Homebridge administrator asks for, on four BluOS ports, so this
  * check closes the accidental case. It is not built to stop a hostile resolver.
  */
-/** Resolves a hostname to its IPv4 addresses. Injectable so tests need no DNS. */
+/**
+ * Resolves a hostname to its IPv4 addresses. Injectable so tests need no DNS.
+ *
+ * IPv4 only, because the plugin is: the validator rejects IPv6 literals and
+ * discovery uses A records. A name with only an IPv6 answer is `unresolved`.
+ */
 export type HostLookup = (host: string) => Promise<readonly string[]>;
 /** Why a probe target was refused. */
 export type ProbeTargetProblem = 'not-local' | 'unresolved' | 'resolves-outside';

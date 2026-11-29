@@ -55,8 +55,8 @@ class BluOSClient {
         this.log = options.log;
         this.httpGet = options.httpGet ?? http_1.httpGet;
         this.httpPost = options.httpPost ?? http_1.httpPost;
-        this.now = options.now ?? Date.now;
-        this.sleep = options.sleep ?? timing_1.sleep;
+        this.now = options.now ?? timing_1.monotonicNow;
+        this.sleep = options.sleep ?? timing_1.sleepUnlessAborted;
     }
     /**
      * Read `/SyncStatus` once, without long-polling.
@@ -237,8 +237,8 @@ class BluOSClient {
      * Wait out the API's one-second minimum gap between consecutive requests for
      * the same resource on the same endpoint.
      */
-    async respectResourceGap(key) {
-        await this.waitForSlot(this.lastResourceRequest, key, settings_1.SAME_RESOURCE_MIN_GAP_MS);
+    async respectResourceGap(key, signal) {
+        await this.waitForSlot(this.lastResourceRequest, key, settings_1.SAME_RESOURCE_MIN_GAP_MS, signal);
     }
     /**
      * Claim the next start time for a key, then wait until it arrives.
@@ -247,14 +247,34 @@ class BluOSClient {
      * lets two callers that arrive inside one gap both read the same last start,
      * sleep the same amount and fire together, which is exactly what the gap
      * forbids. A discovery check and a poll can reach one endpoint that way.
+     *
+     * An abort ends the wait at once rather than after it, and hands the slot back
+     * when nothing has claimed a later one, since no request went out in it. A
+     * poll dropped for a write, or for shutdown, then costs no extra second.
      */
-    async waitForSlot(slots, key, gapMs) {
+    async waitForSlot(slots, key, gapMs, signal) {
+        if (isAborted(signal)) {
+            throw new errors_1.ConnectionError('request aborted before it started');
+        }
         const now = this.now();
         const last = slots.get(key);
         const start = last === undefined ? now : Math.max(now, last + gapMs);
         slots.set(key, start);
-        if (start > now) {
-            await this.sleep(start - now);
+        if (start <= now) {
+            return;
+        }
+        await this.sleep(start - now, signal);
+        // A function call, so the check above does not narrow this one to false.
+        if (isAborted(signal)) {
+            if (slots.get(key) === start) {
+                if (last === undefined) {
+                    slots.delete(key);
+                }
+                else {
+                    slots.set(key, last);
+                }
+            }
+            throw new errors_1.ConnectionError('request aborted');
         }
     }
     /**
@@ -266,17 +286,17 @@ class BluOSClient {
      * eventually disagree, and the disagreement would be the security regression.
      * It is the same check the settings page and the configuration validator apply.
      */
-    async prepare(endpoint, resource) {
+    async prepare(endpoint, resource, signal) {
         const target = (0, identity_1.formatEndpoint)(endpoint.host, endpoint.port);
         if (!(0, validators_1.isValidHost)(endpoint.host)) {
             throw new errors_1.ConnectionError(`refusing to contact an invalid host: ${JSON.stringify(endpoint.host)}`);
         }
-        await this.respectResourceGap(`${target}|${resource}`);
+        await this.respectResourceGap(`${target}|${resource}`, signal);
         return target;
     }
     async get(request) {
         const { endpoint, resource, query, totalTimeoutMs, signal } = request;
-        const target = await this.prepare(endpoint, resource);
+        const target = await this.prepare(endpoint, resource, signal);
         const search = new URLSearchParams(query).toString();
         const url = `http://${target}/${resource}${search.length > 0 ? `?${search}` : ''}`;
         // Safe to log unsanitised, and the only place in the plugin where wire data
@@ -298,3 +318,7 @@ class BluOSClient {
     }
 }
 exports.BluOSClient = BluOSClient;
+/** True once the signal has fired. */
+function isAborted(signal) {
+    return signal?.aborted === true;
+}

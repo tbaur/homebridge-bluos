@@ -25,7 +25,12 @@ import { PROBE_LOOKUP_TIMEOUT_MS } from '../settings'
 import { raceTimeout, TIMED_OUT } from './timing'
 import { isIpv4, isNonPrivateIpv4, isProbeableHost } from './validators'
 
-/** Resolves a hostname to its IPv4 addresses. Injectable so tests need no DNS. */
+/**
+ * Resolves a hostname to its IPv4 addresses. Injectable so tests need no DNS.
+ *
+ * IPv4 only, because the plugin is: the validator rejects IPv6 literals and
+ * discovery uses A records. A name with only an IPv6 answer is `unresolved`.
+ */
 export type HostLookup = (host: string) => Promise<readonly string[]>
 
 /** Why a probe target was refused. */

@@ -119,7 +119,12 @@ class BluOSUiServer extends HomebridgePluginUiServer {
     // public address is refused like the address itself would be.
     const problem = await api.checkProbeTarget(host)
     if (problem === 'unresolved') {
-      throw new RequestError(`Could not find ${host} on the network.`, { host })
+      // IPv4 only, like every other path in the plugin: discovery, the
+      // configuration validator and the client all work in IPv4 addresses.
+      throw new RequestError(
+        `Could not find an IPv4 address for ${host}. BluOS players are reached over IPv4.`,
+        { host },
+      )
     }
     if (problem !== undefined) {
       throw new RequestError(
