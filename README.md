@@ -27,10 +27,11 @@ Browsing, search, queues and artwork stay in the BluOS app, which HomeKit cannot
 - **Discovery in the settings page,** with manual entry for networks that filter multicast
 - **Long-polling, not polling,** so a change at the front panel reaches HomeKit in about a second
 - **Follows the API's rate rules,** with writes serialised per chassis and separate chassis kept parallel
-- **Survives a DHCP lease change:** identity is the player's MAC and port, never its address
+- **Survives a DHCP lease change:** identity is the player's MAC and port, never its address, and silent players share one network sweep a minute to find where they went
 - **Backs off when a player is off,** to a one-minute ceiling, instead of dialling it every second
 - **Honest state:** No Response until the player has actually been read, never a value it cannot confirm
-- **Never loses your rooms:** a broken config disables the platform without unregistering anything
+- **Never loses your rooms:** a broken config disables the platform without unregistering anything, and a player whose entry has a typo keeps its accessories until the typo is fixed
+- **Light on the SD card:** accessory state is written to the Homebridge cache at most every 30 seconds, not on every volume step
 
 ### Quality
 
@@ -125,7 +126,7 @@ Each entry in `devices[]` takes `id`, `name` and `host`, plus an optional `port`
 5. **The reboot switch turns itself off.** By design. It is a button, not a state
 6. Restart Homebridge after editing `config.json` by hand
 
-The [full troubleshooting list](docs/README-DETAILED.md#troubleshooting) covers thirteen cases, including why the volume slider is a fan.
+The [full troubleshooting list](docs/README-DETAILED.md#troubleshooting) covers more cases, including why the volume slider is a fan.
 
 ## Security
 

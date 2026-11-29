@@ -66,7 +66,7 @@ Name it with `options.rebootAllName`. It is the one accessory with no room of it
 
 **Follows the API's rate rules.** One second minimum between two requests for the same resource, per the BluOS specification. Writes to one chassis are serialised, and separate chassis stay parallel. A connection per request, so a held long-poll cannot queue a write behind it.
 
-**Survives a DHCP lease change.** Accessory identity is the player's MAC and zone port, never its address. If a player moves, the plugin re-resolves it, remembers the new address and persists it into the accessory cache so it survives a restart.
+**Survives a DHCP lease change.** Accessory identity is the player's MAC and zone port, never its address. If a player moves, the plugin re-resolves it, remembers the new address and persists it into the accessory cache so it survives a restart. Players that go silent together share one network sweep a minute, rather than each running its own, and a sweep stops checking zones once every configured player has answered.
 
 **Backs off when a player is off.** Exponential delay up to a one-minute ceiling, instead of dialling an absent player every second. A single failure is a debug line. The warning comes when the player has missed three polls and HomeKit is told No Response, then at most hourly while it stays away, with one line when it answers again.
 
@@ -76,7 +76,9 @@ Name it with `options.rebootAllName`. It is the one accessory with no room of it
 
 **Honest state.** An accessory reports No Response until the player has actually been read, and again once it stops answering. It never shows a value it cannot confirm.
 
-**Never loses your rooms.** A broken configuration disables the platform and leaves every accessory registered and showing No Response. Accessories are adopted by identity, never replaced. Per-device validation means one bad entry is skipped with a warning instead of stopping the rest.
+**Never loses your rooms.** A broken configuration disables the platform and leaves every accessory registered and showing No Response. Accessories are adopted by identity, never replaced. Per-device validation means one bad entry is skipped with a warning instead of stopping the rest, and while any entry is skipped nothing is removed: that player's accessories stay registered and show No Response until the entry is fixed.
+
+**Light on the SD card.** Homebridge rewrites its whole accessory cache file every time a plugin saves to it. This plugin saves at most every 30 seconds, and once at shutdown, so a front-panel volume knob turned through twenty steps is one write, not twenty.
 
 **No volume ceiling of its own.** The player maps 0–100 onto whatever range it is configured for and clamps anything above it. The limit you set on the player is the one limit, and the hardware enforces it for every controller.
 
@@ -231,7 +233,14 @@ A configuration the plugin will not act on:
 [BluOS] BluOS is disabled until its configuration is fixed. Cached accessories are kept and will show as No Response, so rooms and automations are not lost.
 ```
 
-The platform only disables itself when *every* player was rejected. One bad entry among several is skipped with the first line, and nothing else changes.
+The platform only disables itself when *every* player was rejected. One bad entry among several is skipped with the first line, and the other players carry on. The skipped player's accessories are kept rather than removed, and the log says so:
+
+```text
+[BluOS] devices[1] host 192.168.1.300 is not a valid address or hostname; skipping Zone Two
+[BluOS] keeping 2 cached accessory(s) that the configuration does not match, because a devices[] entry could not be used (see the warnings above). They show as No Response until the configuration is fixed: Zone Two Volume, Zone Two Mute
+```
+
+While any entry is skipped, nothing is removed, even an accessory you meant to delete. Removal waits until every entry can be read, because a skipped entry might be the one that still asks for it.
 
 ## Apple Shortcuts
 
@@ -272,7 +281,8 @@ Ordered by how well HomeKit expresses the thing, not by how easy it is to build.
 11. **A reboot switch rebooted the room next door.** Expect this on a multi-zone chassis such as a CI S2. BluOS serves `/reboot` on the box's own web server, not on a zone's control port, so there is no way to reboot one zone of a shared box. At startup the plugin warns, naming the other rooms
 12. **A reboot press seems to be ignored.** Check for `a restart is already under way` or `is already restarting`. A restart already in progress is not repeated: nothing serves `/reboot` while a box boots, so a second request could only fail and would be logged as a reboot that did not work. The window is 90 seconds, after which the switch sends again
 13. **100 is louder than you ever want.** Set the limit on the player, in the BluOS app's settings for it. The wording varies by model: a volume limit on Bluesound players, a maximum volume on NAD amplifiers. The plugin deliberately has no ceiling of its own, so a limit set on the player is enforced by the hardware for every controller. No HomeKit automation or misheard Siri phrase can exceed it, and a second limit here could only disagree with the first
-14. Restart Homebridge after editing `config.json` by hand
+14. **A player's tiles went to No Response after you edited its entry.** Check the log for `skipping` and `keeping … cached accessory(s)`. One of that player's fields could not be used, so the player was skipped and its accessories kept. Fix the field the warning names and restart. Nothing was removed, so rooms and automations come back as they were
+15. Restart Homebridge after editing `config.json` by hand
 
 ### Why is my volume a fan?
 
@@ -282,13 +292,13 @@ HomeKit has no speaker volume characteristic that the Home app renders, so every
 
 The plugin talks only to the addresses in your configuration, on your LAN. There is no cloud, no account and no credential to store. That last point cuts both ways: the BluOS API has no authentication at all, so anyone who can reach a player on your network can already control it. Secure the network, not the plugin.
 
-Responses are parsed by a size-, depth- and element-capped XML reader instead of a general-purpose parser. Everything interpolated into a log line is sanitised, and manual probe targets are validated before a request is made. See [SECURITY.md](../SECURITY.md).
+Responses are parsed by a size-, depth- and element-capped XML reader instead of a general-purpose parser. Everything interpolated into a log line is sanitised, and manual probe targets are validated before a request is made, including what a hostname resolves to. See [SECURITY.md](../SECURITY.md).
 
 ## Quality
 
 - **Strict TypeScript:** `strict`, plus `noUncheckedIndexedAccess` and type-aware lint
 - **Tested:** a behavioural Jest suite over 95% of statements, including XML fixtures recorded from real hardware (NAD C658, CI S2, Bluesound P430, portable player) and the settings page that writes your configuration
-- **CI:** build, lint (warnings are failures), type-check and test on Node 22/24/26, a job against the oldest supported Homebridge, a committed-`dist` drift check, a dependency audit and OSV scanning
+- **CI:** build, lint (warnings are failures), type-check and test on Node 22/24/26, a job against Homebridge 2.0.0 (the oldest supported), a committed-`dist` drift check, a runtime dependency audit that also gates every npm publish, and OSV scanning
 - **No analytics:** no tracking, no cloud, no accounts
 
 ## More

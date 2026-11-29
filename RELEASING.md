@@ -10,7 +10,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 4. **release-please opens a Release PR** titled `chore(main): release X.Y.Z`. Several merged PRs are batched into one.
 5. **Read its diff.** It must change exactly four files. See [Read the Release PR diff](#read-the-release-pr-diff).
 6. **Approve its checks.** They are held and will not run on their own. See [Approve the Release PR checks](#approve-the-release-pr-checks).
-7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs the `publish` job (install → build → lint → test → `npm publish --dry-run` → `npm publish` with provenance).
+7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs the `publish` job (install → runtime audit → build → lint → test → `npm publish --dry-run` → `npm publish` with provenance).
 8. **Confirm it landed:** `npm view homebridge-bluos version`. The registry can lag a few minutes behind a successful publish.
 
 ## Approve the Release PR checks
@@ -54,7 +54,7 @@ Dependabot titles runtime bumps `fix:` and development bumps `chore:` (see `.git
 
 - **Publishing** uses npm Trusted Publishing (OIDC), so there is no `NPM_TOKEN`. The package is linked on npmjs.com to this repo's `release.yml`, under Settings → Trusted Publisher. This is not reconfigured per release.
 - **Actions may create pull requests** (Settings → Actions → General → Workflow permissions). Without it, release-please writes the branch but cannot open the PR.
-- **`main` is protected:** a PR is required (0 approvals), force-pushes and deletions are blocked, and no status check is a hard gate. Tests run on the PR. OSV-Scanner runs on the PR and on every push to `main`, so a fixed alert closes on merge. Release also starts on a push to `main`. The `publish` job re-runs build, lint and test before `npm publish`, so nothing ships untested.
+- **`main` is protected:** a PR is required (0 approvals), force-pushes and deletions are blocked, and no status check is a hard gate. Tests run on the PR. OSV-Scanner runs on the PR and on every push to `main`, so a fixed alert closes on merge. Release also starts on a push to `main`. Because no check is required, a red PR can still be merged, so the `publish` job re-runs the runtime `npm audit`, build, lint and test before `npm publish`. Nothing ships untested, and nothing ships with a moderate or worse runtime advisory.
 
 ## Notes
 

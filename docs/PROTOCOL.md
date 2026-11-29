@@ -1,6 +1,6 @@
 # BluOS Custom Integration API: what this plugin relies on
 
-A reference for the subset of the API this plugin uses, and for the places where real hardware and the published specification disagree. Everything marked **verified** was measured against physical players running BluOS firmware **4.16.6**: a NAD C658, a two-zone NAD CI S2, a Bluesound P430 soundbar and a battery-equipped portable. The recorded responses are committed under [`tests/fixtures`](../tests/fixtures), so the parser is tested against what the firmware actually sends, not against what the specification implies.
+A reference for the subset of the API this plugin uses, and for the places where real hardware and the published specification disagree. Everything marked **verified** was measured against physical players: a NAD C658, a two-zone NAD CI S2, a Bluesound P430 soundbar and a battery-equipped portable, running BluOS firmware **4.16.6**. The reboot measurements were taken later, on a CI S2 running **4.16.22**, and say so where they appear. The recorded responses are committed under [`tests/fixtures`](../tests/fixtures), so the parser is tested against what the firmware actually sends, not against what the specification implies.
 
 Specification references are to **Custom Integration API v1.7**.
 
@@ -21,7 +21,7 @@ Spec §2, phrased as requirements and not as advice:
 - **At least one second** between two consecutive requests for the *same resource*, "even if the first request returns in less than one second"
 - **At most one request every 30 seconds** when long-polling is not used
 
-The first is enforced in `api/client.ts` and not at the call sites, so no caller can violate it by accident. The second does not arise: every zone is long-polled, and a plain read happens only for the single cycle that follows a write, an address change or a failure, which the one-second rule already paces. The plugin adds two rules of its own: 100 ms between control calls to one endpoint, so a HomeKit scene touching several tiles cannot burst a player, and serialised writes per *chassis*, because the zones of a CI S2 are one box on one IP.
+The first is enforced in `api/client.ts` and not at the call sites, so no caller can violate it by accident. The second rarely arises: every zone is long-polled, and a plain read happens only for the single cycle that follows a write, an address change or a failure, which the one-second rule already paces. A player that answers without an etag has nothing to long-poll with, so the poller then waits 30 seconds before its next plain read. The plugin adds two rules of its own: 100 ms between control calls to one endpoint, so a HomeKit scene touching several tiles cannot burst a player, and serialised writes per *chassis*, because the zones of a CI S2 are one box on one IP.
 
 ## `/SyncStatus`
 
@@ -265,10 +265,10 @@ A zone is usable once its `SRV` record (for the port) and a **local** IPv4 addre
 
 ## What this plugin does not use yet
 
-`/Status`, `/Play`, `/Pause`, `/Skip`, `/Back`, `/Presets`, `/Browse`, `/AddSlave` and `/RemoveSlave` are unused today. `/diagnostics` is read by `scripts/reboot.js` but not by the plugin. Grouping and transport are on the [roadmap](README-DETAILED.md#roadmap). Browsing, queue editing and artwork are not planned: HomeKit cannot render them, and a second controller with its own idea of that state is worse than none. See the [scope note](README-DETAILED.md#scope).
+`/Status`, `/Play`, `/Pause`, `/Skip`, `/Back`, `/Presets`, `/Browse`, `/AddSlave` and `/RemoveSlave` are unused today. `/diagnostics` is read by `scripts/reboot.js` but not by the plugin. Grouping is read and respected today; forming and breaking groups (`/AddSlave`, `/RemoveSlave`) and transport are on the [roadmap](README-DETAILED.md#roadmap). Browsing, queue editing and artwork are not planned: HomeKit cannot render them, and a second controller with its own idea of that state is worse than none. See the [scope note](README-DETAILED.md#scope).
 
 ## Sources
 
 - BluOS Custom Integration API v1.7 (§1 ports, §2 polling and rate rules, §2.2 fixed volume, §3.1/3.4/3.5 `/Volume`, appendix §13.1 LSDP classes)
-- Measurements against NAD C658, NAD CI S2 (both zones), Bluesound P430 and a battery-equipped portable, all on firmware 4.16.6
+- Measurements against NAD C658, NAD CI S2 (both zones), Bluesound P430 and a battery-equipped portable on firmware 4.16.6, and reboot on a CI S2 at 4.16.22
 - Recorded responses: [`tests/fixtures`](../tests/fixtures)
