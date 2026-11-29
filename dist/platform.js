@@ -60,6 +60,10 @@ class BluOSPlatform {
     launchSweep;
     /** Addresses we have just asked to reboot, while silence from them is expected. */
     rebootGrace = new utils_1.RebootGrace(settings_1.REBOOT_GRACE_MS);
+    /** Accessories whose context changed since the cache was last written. */
+    unsavedContext = new Set();
+    /** Pending cache write. @see persistContext */
+    persistTimer;
     constructor(log, config, api) {
         this.log = log;
         this.config = config;
@@ -109,22 +113,55 @@ class BluOSPlatform {
         this.pollers.get(deviceId)?.adoptWriteResult(result);
     }
     /**
-     * Write accessory context back to the Homebridge cache.
+     * Mark accessory context as changed, to be written to the Homebridge cache.
      *
-     * One accessory by default, because `updatePlatformAccessories` makes
-     * Homebridge serialise and rewrite the whole cache file: a front-panel volume
-     * knob produces a stream of observations, and writing every accessory's context
-     * for each of them is sustained disk churn on the SD card of a typical host.
+     * Deferred by {@link CONTEXT_PERSIST_DELAY_MS} and coalesced. Homebridge
+     * rewrites its whole cache file, synchronously, on every
+     * `updatePlatformAccessories` call however few accessories it names, so the
+     * saving comes from making fewer calls, not smaller ones. A front-panel knob
+     * turned through twenty steps becomes one write instead of twenty.
      */
     persistContext(accessory) {
-        if (accessory !== undefined) {
-            this.api.updatePlatformAccessories([accessory]);
+        const changed = accessory === undefined ? [...this.active.values()] : [accessory];
+        if (changed.length === 0) {
             return;
         }
-        if (this.active.size === 0) {
+        for (const entry of changed) {
+            this.unsavedContext.add(entry);
+        }
+        if (this.shuttingDown) {
+            // Nothing will be around to fire a timer, so write now.
+            this.flushContext();
             return;
         }
-        this.api.updatePlatformAccessories([...this.active.values()]);
+        if (this.persistTimer === undefined) {
+            this.persistTimer = setTimeout(() => {
+                this.persistTimer = undefined;
+                this.flushContext();
+            }, settings_1.CONTEXT_PERSIST_DELAY_MS);
+            // Never what keeps Homebridge alive: shutdown writes anything pending.
+            this.persistTimer.unref?.();
+        }
+    }
+    /** Write every changed context to the cache in one call. */
+    flushContext() {
+        if (this.persistTimer !== undefined) {
+            clearTimeout(this.persistTimer);
+            this.persistTimer = undefined;
+        }
+        if (this.unsavedContext.size === 0) {
+            return;
+        }
+        const accessories = [...this.unsavedContext];
+        this.unsavedContext.clear();
+        try {
+            this.api.updatePlatformAccessories(accessories);
+        }
+        catch (error) {
+            // From a timer, so a throw here would be an uncaught exception. Losing a
+            // remembered level is a much smaller problem than that.
+            this.log.warn(`could not save accessory state to the cache: ${(0, utils_1.describeError)(error)}`);
+        }
     }
     /**
      * Every address the global reboot switch should restart.
@@ -273,6 +310,9 @@ class BluOSPlatform {
     }
     async stop() {
         this.shuttingDown = true;
+        // First, and synchronously: Homebridge does not wait for this method, and
+        // it accepts a cache write from a shutdown listener.
+        this.flushContext();
         for (const timer of this.staggerTimers) {
             clearTimeout(timer);
         }
@@ -307,6 +347,8 @@ class BluOSPlatform {
     syncAccessories(wanted, options) {
         const claimed = new Set();
         const byId = new Map(this.devices.map((device) => [device.id, device]));
+        const created = [];
+        const adopted = [];
         for (const accessory of wanted) {
             const uuid = this.uuidFor(accessory);
             // Every wanted accessory was expanded from one of these devices, so a miss
@@ -320,11 +362,19 @@ class BluOSPlatform {
             }
             const existing = this.restored.get(uuid) ?? this.findByIdentity(accessory, claimed);
             if (existing === undefined) {
-                this.createAccessory(uuid, accessory, device);
+                created.push(this.createAccessory(uuid, accessory, device));
                 continue;
             }
             claimed.add(existing.UUID);
-            this.adoptAccessory(existing, uuid, accessory, device);
+            adopted.push(this.adoptAccessory(existing, uuid, accessory, device));
+        }
+        // One call each rather than one per accessory: Homebridge rewrites its whole
+        // cache file on every call. See persistContext.
+        if (created.length > 0) {
+            this.api.registerPlatformAccessories(settings_1.PLUGIN_NAME, settings_1.PLATFORM_NAME, created);
+        }
+        if (adopted.length > 0) {
+            this.api.updatePlatformAccessories(adopted);
         }
         const unmatched = [...this.restored]
             .filter(([uuid]) => !claimed.has(uuid) && !this.active.has(uuid))
@@ -369,6 +419,7 @@ class BluOSPlatform {
         }
         return undefined;
     }
+    /** Build a new accessory. The caller registers it, batched with the others. */
     createAccessory(uuid, accessory, device) {
         this.log.info(`adding ${(0, utils_1.forLog)(accessory.name)}`);
         const platformAccessory = new this.api.platformAccessory(accessory.name, uuid);
@@ -383,8 +434,9 @@ class BluOSPlatform {
         });
         this.attachHandler(platformAccessory);
         this.active.set(uuid, platformAccessory);
-        this.api.registerPlatformAccessories(settings_1.PLUGIN_NAME, settings_1.PLATFORM_NAME, [platformAccessory]);
+        return platformAccessory;
     }
+    /** Take over a cached accessory. The caller writes it back, batched with the others. */
     adoptAccessory(existing, expectedUuid, accessory, device) {
         const adopted = existing.UUID !== expectedUuid;
         const alreadyAdopted = existing.context.adoptedLegacyUuid === true;
@@ -415,7 +467,7 @@ class BluOSPlatform {
         }
         this.attachHandler(existing);
         this.active.set(existing.UUID, existing);
-        this.api.updatePlatformAccessories([existing]);
+        return existing;
     }
     buildContext(input) {
         const { accessory, device, serialNumber, adoptedLegacyUuid, previous } = input;

@@ -144,6 +144,19 @@ export const POLL_BACKOFF_BASE_MS = 2_000
 /** Ceiling for poll backoff. */
 export const POLL_BACKOFF_MAX_MS = 60_000
 
+/**
+ * Longest a context change waits before it is written to the accessory cache.
+ *
+ * Every `updatePlatformAccessories` call makes Homebridge serialise every cached
+ * accessory on the bridge, from every plugin, and write the file synchronously,
+ * however few accessories the call names. A front-panel knob produces a reading
+ * per step, so a write per reading blocks the event loop and wears the SD card
+ * of a typical host. What gets persisted (the slider's last level, an address
+ * that moved) is a fallback for the next launch, so a write that lands this
+ * late costs nothing. Anything still pending is written at shutdown.
+ */
+export const CONTEXT_PERSIST_DELAY_MS = 30_000
+
 /** Consecutive poll failures before an accessory reports No Response. */
 export const POLL_FAILURES_BEFORE_UNKNOWN = 3
 

@@ -14,7 +14,14 @@
 import type { API, PlatformAccessory, PlatformConfig } from 'homebridge'
 
 import { BluOSPlatform } from '../../src/platform'
-import { PLATFORM_DEVICE_ID, PLATFORM_NAME, PLUGIN_NAME, REBOOT_GRACE_MS, UUID_PREFIX } from '../../src/settings'
+import {
+  CONTEXT_PERSIST_DELAY_MS,
+  PLATFORM_DEVICE_ID,
+  PLATFORM_NAME,
+  PLUGIN_NAME,
+  REBOOT_GRACE_MS,
+  UUID_PREFIX,
+} from '../../src/settings'
 import type { AccessoryContext, DiscoveredPlayer } from '../../src/types'
 import { fakeHap, FakeAccessory, fakeLogger, FakeService, observation } from '../helpers/hap'
 
@@ -71,6 +78,8 @@ interface Fixture {
   platform: BluOSPlatform
   log: ReturnType<typeof fakeLogger>
   registered: PlatformAccessory[]
+  /** How many register calls were made, each of which rewrites the cache. */
+  registrations: number
   unregistered: PlatformAccessory[]
   updated: PlatformAccessory[][]
   launch: () => void
@@ -94,6 +103,7 @@ function uuidOf(key: string): string {
 function build(config: Partial<PlatformConfig> = {}): Fixture {
   const log = fakeLogger()
   const registered: PlatformAccessory[] = []
+  let registrations = 0
   const unregistered: PlatformAccessory[] = []
   const updated: PlatformAccessory[][] = []
   const events = new Map<string, (() => void)[]>()
@@ -112,6 +122,7 @@ function build(config: Partial<PlatformConfig> = {}): Fixture {
       _platform: string,
       accessories: PlatformAccessory[],
     ) => {
+      registrations += 1
       registered.push(...accessories)
     },
     unregisterPlatformAccessories: (
@@ -142,6 +153,9 @@ function build(config: Partial<PlatformConfig> = {}): Fixture {
     platform,
     log,
     registered,
+    get registrations() {
+      return registrations
+    },
     unregistered,
     updated,
     launch: () => fire('didFinishLaunching'),
@@ -318,17 +332,100 @@ describe('BluOSPlatform', () => {
       })
       first.platform.configureAccessory(accessory)
       first.launch()
+      const writesAtLaunch = first.updated.length
 
       first.platform['publish'](device.id, observation({ volume: 47 }), 'poll')
+      first.shutdown()
 
-      const written = first.updated.flat().filter((entry) => entry.UUID === accessory.UUID)
-      expect((written[written.length - 1]?.context as AccessoryContext).lastNonZeroVolume).toBe(47)
+      // A write made after the level arrived, not the one from launch, which
+      // shares the context object and would pass on its own.
+      const written = first.updated.slice(writesAtLaunch).flat()
+      expect(written).toContain(accessory)
+      expect((accessory.context as AccessoryContext).lastNonZeroVolume).toBe(47)
 
       const second = build({ devices: [{ ...device, mute: false }] })
       second.platform.configureAccessory(afterRestart(accessory))
       second.launch()
 
       expect((second.updated.flat()[0]?.context as AccessoryContext).lastNonZeroVolume).toBe(47)
+    })
+
+    it('defers a new level\'s cache write and folds a run of them into one', () => {
+      // Homebridge rewrites its whole cache file, synchronously, on every
+      // update call. A knob turned through several steps must not become a
+      // write per step.
+      const test = build({ devices: [{ ...device, mute: false }] })
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
+        kind: 'volume',
+        deviceId: device.id,
+        serialNumber: 'kept',
+        sliderService: 'fan',
+      })
+      test.platform.configureAccessory(accessory)
+      test.launch()
+      const writesAtLaunch = test.updated.length
+
+      for (const volume of [30, 31, 32]) {
+        test.platform['publish'](device.id, observation({ volume }), 'poll')
+      }
+      expect(test.updated).toHaveLength(writesAtLaunch)
+
+      test.shutdown()
+
+      expect(test.updated.slice(writesAtLaunch)).toEqual([[accessory]])
+      expect((accessory.context as AccessoryContext).lastNonZeroVolume).toBe(32)
+    })
+
+    it('writes a deferred level once the delay has passed', () => {
+      const test = build({ devices: [{ ...device, mute: false }] })
+      // Advancing the clock starts the pollers, so give them a client that never
+      // answers instead of one that reaches for the network.
+      const never = new Promise<never>(() => undefined)
+      jest.spyOn(test.platform.client, 'readSyncStatus').mockReturnValue(never)
+      jest.spyOn(test.platform.client, 'pollSyncStatus').mockReturnValue(never)
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
+        kind: 'volume',
+        deviceId: device.id,
+        serialNumber: 'kept',
+        sliderService: 'fan',
+      })
+      test.platform.configureAccessory(accessory)
+      test.launch()
+      const writesAtLaunch = test.updated.length
+
+      test.platform['publish'](device.id, observation({ volume: 40 }), 'poll')
+      jest.advanceTimersByTime(CONTEXT_PERSIST_DELAY_MS - 1)
+      expect(test.updated).toHaveLength(writesAtLaunch)
+      jest.advanceTimersByTime(1)
+
+      expect(test.updated.slice(writesAtLaunch)).toEqual([[accessory]])
+      test.shutdown()
+    })
+
+    it('writes every adopted accessory back in one call at launch', () => {
+      const test = build({ devices: [device] })
+      for (const kind of ['volume', 'mute'] as const) {
+        test.platform.configureAccessory(cached(uuidOf(`${device.id}:${kind}`), `Zone One ${kind}`, {
+          kind,
+          deviceId: device.id,
+          serialNumber: kind,
+          sliderService: 'fan',
+        }))
+      }
+
+      test.launch()
+
+      expect(test.updated).toHaveLength(1)
+      expect(test.updated[0]).toHaveLength(2)
+    })
+
+    it('registers every new accessory in one call at launch', () => {
+      const test = build({ devices: [device] })
+
+      test.launch()
+
+      expect(test.registrations).toBe(1)
+      expect(test.registered).toHaveLength(2)
     })
 
     it('writes identity the player corrected into the cache too', () => {

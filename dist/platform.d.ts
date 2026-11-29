@@ -53,6 +53,10 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
     private launchSweep;
     /** Addresses we have just asked to reboot, while silence from them is expected. */
     private readonly rebootGrace;
+    /** Accessories whose context changed since the cache was last written. */
+    private readonly unsavedContext;
+    /** Pending cache write. @see persistContext */
+    private persistTimer;
     constructor(log: Logging, config: PlatformConfig, api: API);
     get hap(): API['hap'];
     /** Homebridge hands back every accessory it restored from disk. */
@@ -61,14 +65,17 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
     observationFor(deviceId: string): PlayerObservation | undefined;
     adoptWriteResult(deviceId: string, result: VolumeResult): void;
     /**
-     * Write accessory context back to the Homebridge cache.
+     * Mark accessory context as changed, to be written to the Homebridge cache.
      *
-     * One accessory by default, because `updatePlatformAccessories` makes
-     * Homebridge serialise and rewrite the whole cache file: a front-panel volume
-     * knob produces a stream of observations, and writing every accessory's context
-     * for each of them is sustained disk churn on the SD card of a typical host.
+     * Deferred by {@link CONTEXT_PERSIST_DELAY_MS} and coalesced. Homebridge
+     * rewrites its whole cache file, synchronously, on every
+     * `updatePlatformAccessories` call however few accessories it names, so the
+     * saving comes from making fewer calls, not smaller ones. A front-panel knob
+     * turned through twenty steps becomes one write instead of twenty.
      */
     persistContext(accessory?: PlatformAccessory): void;
+    /** Write every changed context to the cache in one call. */
+    private flushContext;
     /**
      * Every address the global reboot switch should restart.
      *
@@ -141,7 +148,9 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      * one, which would silently drop it out of every scene it belongs to.
      */
     private findByIdentity;
+    /** Build a new accessory. The caller registers it, batched with the others. */
     private createAccessory;
+    /** Take over a cached accessory. The caller writes it back, batched with the others. */
     private adoptAccessory;
     private buildContext;
     /**
