@@ -376,6 +376,7 @@ function validateConfig(config) {
             errors: ['platform configuration is missing'],
             warnings,
             devices: [],
+            rejectedDevices: 0,
             options: noOptions,
         };
     }
@@ -394,18 +395,27 @@ function validateConfig(config) {
             errors: ['configuration has no "devices" list; open the plugin settings and run discovery'],
             warnings,
             devices: [],
+            rejectedDevices: 0,
             options,
         };
     }
     if (!Array.isArray(rawDevices)) {
-        return { errors: ['configuration "devices" must be a list'], warnings, devices: [], options };
+        return {
+            errors: ['configuration "devices" must be a list'],
+            warnings,
+            devices: [],
+            rejectedDevices: 0,
+            options,
+        };
     }
     const platformSlider = platform.options?.sliderService;
     const devices = [];
     const seenIds = new Set();
+    let rejectedDevices = 0;
     rawDevices.forEach((entry, index) => {
         const device = validateDevice({ entry, index, platformSlider, warnings });
         if (device === undefined) {
+            rejectedDevices += 1;
             return;
         }
         if (seenIds.has(device.id)) {
@@ -432,7 +442,7 @@ function validateConfig(config) {
         warnings.push('no device has a volume slider, mute switch, battery sensor, reboot switch or volume '
             + 'preset enabled, so nothing will appear in HomeKit');
     }
-    return { errors, warnings, devices, options };
+    return { errors, warnings, devices, rejectedDevices, options };
 }
 /**
  * Expand validated devices into the accessories to expose.

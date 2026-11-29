@@ -9,6 +9,9 @@
  * the user the rest of the fleet.
  */
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import {
   forLog,
   isDiscoveryHost,
@@ -106,6 +109,47 @@ describe('isValidHost', () => {
 
   it('rejects an over-long name', () => {
     expect(isValidHost(`${'a'.repeat(254)}`)).toBe(false)
+  })
+})
+
+describe('the config.schema.json host field', () => {
+  // The form is the first line of defence. A host it accepts and the platform
+  // rejects is an entry that gets skipped at launch, so the two must agree.
+  const schema = JSON.parse(
+    readFileSync(join(__dirname, '..', '..', 'config.schema.json'), 'utf8'),
+  ) as {
+    schema: { properties: { devices: { items: { properties: { host: {
+      pattern: string
+      maxLength: number
+    } } } } } }
+  }
+  const host = schema.schema.properties.devices.items.properties.host
+  const pattern = new RegExp(host.pattern)
+  const formAccepts = (value: string): boolean => value.length <= host.maxLength
+    && pattern.test(value)
+
+  it.each([
+    '192.168.1.11',
+    '0.0.0.0',
+    '255.255.255.255',
+    '192.168.01.11',
+    '010.0.0.1',
+    '192.168.1.256',
+    '999.999.999.999',
+    '192.168.1',
+    '192.168.1.11.5',
+    'player-1.local',
+    'player_1',
+    'a',
+    '-a',
+    'a-',
+    'http://192.168.1.11',
+    '192.168.1.11:11000',
+    'my player',
+    'a'.repeat(253),
+    'a'.repeat(254),
+  ])('agrees with isValidHost on %s', (value) => {
+    expect(formAccepts(value)).toBe(isValidHost(value))
   })
 })
 
@@ -343,6 +387,21 @@ describe('validateConfig', () => {
 
     expect(result.devices).toHaveLength(1)
     expect(result.warnings.join(' ')).toMatch(/repeats id/)
+  })
+
+  it('counts the entries it could not use, but not a repeated id', () => {
+    // The platform keeps cached accessories while this is non-zero, so a repeat
+    // (whose first entry still claims them) must not hold removals back forever.
+    const result = validateConfig({
+      platform: 'BluOS',
+      devices: [validDevice, { name: 'Broken' }, { ...validDevice, name: 'Copy' }],
+    })
+
+    expect(result.rejectedDevices).toBe(1)
+  })
+
+  it('counts nothing rejected for a clean configuration', () => {
+    expect(validateConfig({ platform: 'BluOS', devices: [validDevice] }).rejectedDevices).toBe(0)
   })
 
   it.each([

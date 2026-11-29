@@ -124,6 +124,12 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      *
      * Creates what is missing, adopts what matches by identity, and unregisters
      * only what configuration no longer asks for.
+     *
+     * With `keepUnmatched`, nothing is unregistered. That is the case when a
+     * `devices[]` entry had to be skipped: its accessories are among the unmatched
+     * ones, and removing them would turn a typo into lost rooms, scenes and
+     * automations. They are kept and shown as No Response until every entry is
+     * usable again, and only then can a launch tell "removed" from "unreadable".
      */
     private syncAccessories;
     private uuidFor;

@@ -65,6 +65,15 @@ export interface ConfigValidationResult {
   warnings: string[]
   /** Devices that survived validation, in configuration order. */
   devices: ResolvedDevice[]
+  /**
+   * How many `devices[]` entries were skipped because they could not be used.
+   *
+   * A repeated id is not counted: the first entry with that id still claims its
+   * accessories. A rejected entry is different. Its accessories are still in the
+   * cache and nothing in this configuration asks for them, so the platform has
+   * to know not to read their absence as a request to remove them.
+   */
+  rejectedDevices: number
   /** Settings that belong to the platform rather than to any one player. */
   options: ResolvedPlatformOptions
 }
@@ -458,6 +467,7 @@ export function validateConfig(config: unknown): ConfigValidationResult {
       errors: ['platform configuration is missing'],
       warnings,
       devices: [],
+      rejectedDevices: 0,
       options: noOptions,
     }
   }
@@ -477,20 +487,29 @@ export function validateConfig(config: unknown): ConfigValidationResult {
       errors: ['configuration has no "devices" list; open the plugin settings and run discovery'],
       warnings,
       devices: [],
+      rejectedDevices: 0,
       options,
     }
   }
   if (!Array.isArray(rawDevices)) {
-    return { errors: ['configuration "devices" must be a list'], warnings, devices: [], options }
+    return {
+      errors: ['configuration "devices" must be a list'],
+      warnings,
+      devices: [],
+      rejectedDevices: 0,
+      options,
+    }
   }
 
   const platformSlider = platform.options?.sliderService
   const devices: ResolvedDevice[] = []
   const seenIds = new Set<string>()
+  let rejectedDevices = 0
 
   rawDevices.forEach((entry, index) => {
     const device = validateDevice({ entry, index, platformSlider, warnings })
     if (device === undefined) {
+      rejectedDevices += 1
       return
     }
     if (seenIds.has(device.id)) {
@@ -523,7 +542,7 @@ export function validateConfig(config: unknown): ConfigValidationResult {
     )
   }
 
-  return { errors, warnings, devices, options }
+  return { errors, warnings, devices, rejectedDevices, options }
 }
 
 /**

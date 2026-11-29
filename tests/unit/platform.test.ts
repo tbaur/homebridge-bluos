@@ -577,7 +577,7 @@ describe('BluOSPlatform', () => {
         devices: [{
           id: 'test-value',
           name: 'test-value',
-            host: '192.168.1.11',
+          host: '192.168.1.11',
           port: 11_000,
           volumeSlider: true,
           sliderService: '',
@@ -599,6 +599,53 @@ describe('BluOSPlatform', () => {
       expect(test.platform.isDisabled).toBe(false)
       expect(test.registered).toHaveLength(2)
       expect(test.log.calls.some((line) => line.startsWith('warn'))).toBe(true)
+    })
+
+    it('keeps the accessories of a player whose entry it had to skip', () => {
+      // A typo in one player's host used to unregister that player's accessories,
+      // and an unregistered accessory takes its rooms, scenes and automations
+      // with it for good. The platform stays enabled for the other players.
+      const other = {
+        ...device,
+        id: '90:56:82:00:00:03:11000',
+        name: 'Zone Two',
+        host: '192.168.1.12',
+        mute: false,
+      }
+      const test = build({ devices: [device, { ...other, host: '192.168.1.300' }] })
+      const kept = cached(uuidOf('90:56:82:00:00:03:11000:volume'), 'Zone Two Volume', {
+        kind: 'volume',
+        deviceId: other.id,
+        serialNumber: 'kept',
+        sliderService: 'fan',
+      })
+      const fan = (kept as unknown as FakeAccessory).addService(new FakeService('Fanv2'))
+      fan.getCharacteristic('RotationSpeed')
+      test.platform.configureAccessory(kept)
+
+      test.launch()
+
+      expect(test.platform.isDisabled).toBe(false)
+      expect(test.unregistered).toEqual([])
+      expect(fan.lastValue('RotationSpeed')).toBeInstanceOf(Error)
+      expect(test.log.calls.some((line) => line.startsWith('warn')
+        && line.includes('keeping 1 cached accessory(s)')
+        && line.includes('Zone Two Volume'))).toBe(true)
+    })
+
+    it('removes nothing while any entry is unusable, even an accessory it no longer wants', () => {
+      // A skipped entry could be the one that still asks for this accessory, so
+      // removal waits until the whole configuration can be read.
+      const test = build({ devices: [{ ...device, mute: false }, { name: 'Broken' }] })
+      test.platform.configureAccessory(cached(
+        uuidOf('90:56:82:00:00:02:11000:mute'),
+        'Zone One Mute',
+        { kind: 'mute', deviceId: device.id, serialNumber: 'kept', sliderService: 'fan' },
+      ))
+
+      test.launch()
+
+      expect(test.unregistered).toEqual([])
     })
   })
 

@@ -351,7 +351,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.log.warn(warning)
     }
 
-    this.syncAccessories(wanted)
+    this.syncAccessories(wanted, { keepUnmatched: result.rejectedDevices > 0 })
     this.startPollers()
     // Address correction runs alongside polling rather than before it: a player
     // that has not moved should not have startup delayed by a multicast sweep.
@@ -387,8 +387,17 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
    *
    * Creates what is missing, adopts what matches by identity, and unregisters
    * only what configuration no longer asks for.
+   *
+   * With `keepUnmatched`, nothing is unregistered. That is the case when a
+   * `devices[]` entry had to be skipped: its accessories are among the unmatched
+   * ones, and removing them would turn a typo into lost rooms, scenes and
+   * automations. They are kept and shown as No Response until every entry is
+   * usable again, and only then can a launch tell "removed" from "unreadable".
    */
-  private syncAccessories(wanted: readonly ResolvedAccessory[]): void {
+  private syncAccessories(
+    wanted: readonly ResolvedAccessory[],
+    options: { keepUnmatched: boolean },
+  ): void {
     const claimed = new Set<string>()
     const byId = new Map(this.devices.map((device) => [device.id, device]))
 
@@ -412,13 +421,28 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.adoptAccessory(existing, uuid, accessory, device)
     }
 
-    for (const [uuid, accessory] of this.restored) {
-      if (claimed.has(uuid) || this.active.has(uuid)) {
-        continue
-      }
-      this.log.info(`removing ${forLog(accessory.displayName)}, no longer in the configuration`)
-      this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory])
+    const unmatched = [...this.restored]
+      .filter(([uuid]) => !claimed.has(uuid) && !this.active.has(uuid))
+      .map(([, accessory]) => accessory)
+    if (unmatched.length === 0) {
+      return
     }
+    if (options.keepUnmatched) {
+      this.log.warn(
+        `keeping ${unmatched.length} cached accessory(s) that the configuration does not `
+        + 'match, because a devices[] entry could not be used (see the warnings above). '
+        + 'They show as No Response until the configuration is fixed: '
+        + unmatched.map((accessory) => forLog(accessory.displayName)).join(', '),
+      )
+      for (const accessory of unmatched) {
+        this.markAccessoryUnavailable(accessory)
+      }
+      return
+    }
+    for (const accessory of unmatched) {
+      this.log.info(`removing ${forLog(accessory.displayName)}, no longer in the configuration`)
+    }
+    this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, unmatched)
   }
 
   private uuidFor(accessory: ResolvedAccessory): string {

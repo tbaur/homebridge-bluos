@@ -38,6 +38,15 @@ export interface ConfigValidationResult {
     warnings: string[];
     /** Devices that survived validation, in configuration order. */
     devices: ResolvedDevice[];
+    /**
+     * How many `devices[]` entries were skipped because they could not be used.
+     *
+     * A repeated id is not counted: the first entry with that id still claims its
+     * accessories. A rejected entry is different. Its accessories are still in the
+     * cache and nothing in this configuration asks for them, so the platform has
+     * to know not to read their absence as a request to remove them.
+     */
+    rejectedDevices: number;
     /** Settings that belong to the platform rather than to any one player. */
     options: ResolvedPlatformOptions;
 }
