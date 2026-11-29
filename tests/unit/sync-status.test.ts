@@ -32,7 +32,7 @@ import {
 
 describe('parseSyncStatus', () => {
   it('reads a standalone player', () => {
-    const observation = parseSyncStatus(SYNC_STATUS_C658, '192.168.4.10:11000')
+    const observation = parseSyncStatus(SYNC_STATUS_C658, '192.168.1.10:11000')
 
     expect(observation).toMatchObject({
       name: 'Amplifier',
@@ -40,7 +40,7 @@ describe('parseSyncStatus', () => {
       model: 'C658',
       modelName: 'C658',
       firmware: '4.16.6',
-      mac: '90:56:82:0A:00:01',
+      mac: '90:56:82:00:00:01',
       volume: 41,
       db: -42,
       fixedVolume: false,
@@ -53,21 +53,21 @@ describe('parseSyncStatus', () => {
   })
 
   it('strips the zone-port suffix a multi-zone secondary reports in its MAC', () => {
-    const zoneOne = parseSyncStatus(SYNC_STATUS_CI_S2_ZONE_ONE, '192.168.4.11:11000')
-    const zoneTwo = parseSyncStatus(SYNC_STATUS_CI_S2_ZONE_TWO, '192.168.4.11:11010')
+    const zoneOne = parseSyncStatus(SYNC_STATUS_CI_S2_ZONE_ONE, '192.168.1.11:11000')
+    const zoneTwo = parseSyncStatus(SYNC_STATUS_CI_S2_ZONE_TWO, '192.168.1.11:11010')
 
     // One chassis, one NIC, two independently named zones: the normalised MAC is
     // shared, so it cannot key an accessory on its own.
-    expect(zoneOne.mac).toBe('90:56:82:0A:00:02')
-    expect(zoneTwo.mac).toBe('90:56:82:0A:00:02')
+    expect(zoneOne.mac).toBe('90:56:82:00:00:02')
+    expect(zoneTwo.mac).toBe('90:56:82:00:00:02')
     expect(zoneOne.name).not.toBe(zoneTwo.name)
     // Only the secondary carries the port suffix on the wire.
-    expect(SYNC_STATUS_CI_S2_ZONE_TWO).toContain('mac="90:56:82:0A:00:02:11010"')
-    expect(SYNC_STATUS_CI_S2_ZONE_ONE).toContain('mac="90:56:82:0A:00:02"')
+    expect(SYNC_STATUS_CI_S2_ZONE_TWO).toContain('mac="90:56:82:00:00:02:11010"')
+    expect(SYNC_STATUS_CI_S2_ZONE_ONE).toContain('mac="90:56:82:00:00:02"')
   })
 
   it('detects mute from the remembered pre-mute level', () => {
-    const observation = parseSyncStatus(SYNC_STATUS_MUTED, '192.168.4.11:11010')
+    const observation = parseSyncStatus(SYNC_STATUS_MUTED, '192.168.1.11:11010')
 
     // No `mute` attribute is present in this response at all.
     expect(SYNC_STATUS_MUTED).not.toMatch(/\bmute="/)
@@ -79,7 +79,7 @@ describe('parseSyncStatus', () => {
   })
 
   it('does not mistake a level of zero for mute', () => {
-    const observation = parseSyncStatus(SYNC_STATUS_LEVEL_ZERO, '192.168.4.11:11010')
+    const observation = parseSyncStatus(SYNC_STATUS_LEVEL_ZERO, '192.168.1.11:11010')
 
     // Same volume and dB as the muted response; only muteVolume separates them.
     expect(observation.volume).toBe(0)
@@ -97,14 +97,14 @@ describe('parseSyncStatus', () => {
   })
 
   it('reports fixed volume and withholds a level', () => {
-    const observation = parseSyncStatus(SYNC_STATUS_FIXED_VOLUME, '192.168.4.23:11000')
+    const observation = parseSyncStatus(SYNC_STATUS_FIXED_VOLUME, '192.168.1.23:11000')
 
     expect(observation.fixedVolume).toBe(true)
     expect(observation.volume).toBeUndefined()
   })
 
   it('reads battery state', () => {
-    const observation = parseSyncStatus(SYNC_STATUS_BATTERY, '192.168.4.13:11000')
+    const observation = parseSyncStatus(SYNC_STATUS_BATTERY, '192.168.1.13:11000')
 
     expect(observation.battery).toEqual({ level: 91, charging: false })
   })
@@ -124,7 +124,7 @@ describe('parseSyncStatus', () => {
   })
 
   it('reads nested children without confusing them for state', () => {
-    const observation = parseSyncStatus(SYNC_STATUS_SOUNDBAR, '192.168.4.12:11000')
+    const observation = parseSyncStatus(SYNC_STATUS_SOUNDBAR, '192.168.1.12:11000')
 
     expect(observation.modelName).toBe('PULSE SOUNDBAR+')
     expect(observation.syncRole).toBe('standalone')
@@ -133,12 +133,12 @@ describe('parseSyncStatus', () => {
 
   describe('group roles', () => {
     it('reads a leader from its slave children', () => {
-      expect(parseSyncStatus(SYNC_STATUS_GROUP_PRIMARY, '192.168.4.14:11000').syncRole)
+      expect(parseSyncStatus(SYNC_STATUS_GROUP_PRIMARY, '192.168.1.14:11000').syncRole)
         .toBe('primary')
     })
 
     it('reads a follower from its master element, and keeps its own volume', () => {
-      const observation = parseSyncStatus(SYNC_STATUS_GROUP_SECONDARY, '192.168.4.14:11010')
+      const observation = parseSyncStatus(SYNC_STATUS_GROUP_SECONDARY, '192.168.1.14:11010')
 
       expect(observation.syncRole).toBe('secondary')
       // The follower's own level, not the group's. This is why /Status is unused.
@@ -148,8 +148,8 @@ describe('parseSyncStatus', () => {
     it('reads a grouped zone of a multi-zone chassis without confusing it for its sibling', () => {
       // Both recorded from one CI S2 while its two zones were grouped together:
       // one NIC, one MAC, and the port is the only thing telling them apart.
-      const leader = parseSyncStatus(SYNC_STATUS_GROUP_PRIMARY, '192.168.4.14:11000')
-      const follower = parseSyncStatus(SYNC_STATUS_GROUP_SECONDARY, '192.168.4.14:11010')
+      const leader = parseSyncStatus(SYNC_STATUS_GROUP_PRIMARY, '192.168.1.14:11000')
+      const follower = parseSyncStatus(SYNC_STATUS_GROUP_SECONDARY, '192.168.1.14:11010')
 
       expect(leader.syncRole).toBe('primary')
       expect(follower.syncRole).toBe('secondary')
@@ -160,7 +160,7 @@ describe('parseSyncStatus', () => {
       // <zoneOptions> carries zoneMaster="true" on a paired speaker. Reading that
       // as a master would put every such player in a group it is not in, and a
       // group leader's volume writes would then reach the wrong rooms.
-      const observation = parseSyncStatus(SYNC_STATUS_ZONE_OPTIONS, '192.168.4.15:11000')
+      const observation = parseSyncStatus(SYNC_STATUS_ZONE_OPTIONS, '192.168.1.15:11000')
 
       expect(observation.syncRole).toBe('standalone')
       expect(observation.volume).toBe(35)
@@ -168,31 +168,31 @@ describe('parseSyncStatus', () => {
 
     it('treats a self-referential master as standalone', () => {
       // Seen briefly while regrouping; it does not mean the player follows itself.
-      const xml = '<SyncStatus volume="5"><master port="11000">192.168.4.21</master></SyncStatus>'
+      const xml = '<SyncStatus volume="5"><master port="11000">192.168.1.21</master></SyncStatus>'
 
-      expect(parseSyncStatus(xml, '192.168.4.21:11000').syncRole).toBe('standalone')
+      expect(parseSyncStatus(xml, '192.168.1.21:11000').syncRole).toBe('standalone')
     })
 
     it('treats a self-referential master as standalone when dialled by hostname', () => {
       // A player may be configured by hostname, so comparing only against the
       // address we dialled would read its own master as somebody else's and put a
       // regrouping player in a group it does not belong to.
-      const xml = '<SyncStatus id="192.168.4.21:11000" volume="5">'
-        + '<master port="11000">192.168.4.21</master></SyncStatus>'
+      const xml = '<SyncStatus id="192.168.1.21:11000" volume="5">'
+        + '<master port="11000">192.168.1.21</master></SyncStatus>'
 
-      expect(parseSyncStatus(xml, 'study-amp.local:11000').syncRole).toBe('standalone')
+      expect(parseSyncStatus(xml, 'player-4.local:11000').syncRole).toBe('standalone')
     })
 
     it('reads a master element that already carries a port', () => {
-      const xml = '<SyncStatus volume="5"><master>192.168.4.20:11000</master></SyncStatus>'
+      const xml = '<SyncStatus volume="5"><master>192.168.1.20:11000</master></SyncStatus>'
 
-      expect(parseSyncStatus(xml, '192.168.4.21:11000').syncRole).toBe('secondary')
+      expect(parseSyncStatus(xml, '192.168.1.21:11000').syncRole).toBe('secondary')
     })
 
     it('reads a legacy master attribute', () => {
-      const xml = '<SyncStatus volume="5" master="192.168.4.20:11000"/>'
+      const xml = '<SyncStatus volume="5" master="192.168.1.20:11000"/>'
 
-      expect(parseSyncStatus(xml, '192.168.4.21:11000').syncRole).toBe('secondary')
+      expect(parseSyncStatus(xml, '192.168.1.21:11000').syncRole).toBe('secondary')
     })
   })
 
@@ -202,7 +202,7 @@ describe('parseSyncStatus', () => {
   })
 
   it('survives a player that reports no MAC', () => {
-    const observation = parseSyncStatus(SYNC_STATUS_NO_MAC, '192.168.4.30:11000')
+    const observation = parseSyncStatus(SYNC_STATUS_NO_MAC, '192.168.1.30:11000')
 
     expect(observation.mac).toBeUndefined()
     expect(observation.name).toBe('Anonymous Player')

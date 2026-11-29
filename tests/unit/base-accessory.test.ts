@@ -83,7 +83,9 @@ describe('shared accessory behaviour', () => {
       const { pending } = await slowWrite(HOMEKIT_WRITE_BUDGET_MS / 5, 'reject')
       // Asserted before the clock moves, so the rejection is never momentarily
       // unhandled, which Jest reports as a failure in its own right.
-      const settled = expect(pending).rejects.toThrow(/took too long and then failed/)
+      // No Response to HomeKit: anything other than a HAP status is logged by
+      // Homebridge as a crash in the plugin. The cause is in our own warning.
+      const settled = expect(pending).rejects.toThrow(/HapStatusError:-70402/)
 
       await jest.advanceTimersByTimeAsync(HOMEKIT_WRITE_BUDGET_MS / 2)
 
@@ -206,7 +208,8 @@ describe('shared accessory behaviour', () => {
     it('warns again once the silence has gone on long enough', () => {
       const test = harness()
       const accessory = new VolumeAccessory(test)
-      const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000)
+      // The monotonic clock, not the wall clock: an NTP step must not reset this.
+      const clock = jest.spyOn(performance, 'now').mockReturnValue(1_000)
       accessory.noteUnreachable(new Error('host is down'))
 
       clock.mockReturnValue(1_000 + POLL_FAILURE_REWARN_MS + 1)

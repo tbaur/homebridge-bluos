@@ -23,35 +23,35 @@ import type { ResolvedAccessory } from '../../src/types'
 
 describe('parseMac', () => {
   it('reads six colon-separated octets', () => {
-    expect(parseMac('90:56:82:0a:00:01')).toEqual({ mac: '90:56:82:0A:00:01' })
+    expect(parseMac('90:56:82:00:00:0a')).toEqual({ mac: '90:56:82:00:00:0A' })
   })
 
   it('reads the zone-port suffix a multi-zone secondary appends', () => {
-    expect(parseMac('90:56:82:0A:00:02:11010')).toEqual({
-      mac: '90:56:82:0A:00:02',
+    expect(parseMac('90:56:82:00:00:02:11010')).toEqual({
+      mac: '90:56:82:00:00:02',
       suffixPort: 11_010,
     })
   })
 
   it('reads the bare twelve-digit form used in mDNS TXT records', () => {
-    expect(parseMac('9056820A0001')).toEqual({ mac: '90:56:82:0A:00:01' })
+    expect(parseMac('90568200000a')).toEqual({ mac: '90:56:82:00:00:0A' })
   })
 
   it('keeps the NIC and drops an unrecognised suffix', () => {
-    expect(parseMac('90:56:82:0A:00:02:zone')).toEqual({ mac: '90:56:82:0A:00:02' })
-    expect(parseMac('90:56:82:0A:00:02:11010:extra')).toEqual({ mac: '90:56:82:0A:00:02' })
+    expect(parseMac('90:56:82:00:00:02:zone')).toEqual({ mac: '90:56:82:00:00:02' })
+    expect(parseMac('90:56:82:00:00:02:11010:extra')).toEqual({ mac: '90:56:82:00:00:02' })
   })
 
   it('rejects a suffix that is not a usable port', () => {
-    expect(parseMac('90:56:82:0A:00:02:0')).toEqual({ mac: '90:56:82:0A:00:02' })
-    expect(parseMac('90:56:82:0A:00:02:99999')).toEqual({ mac: '90:56:82:0A:00:02' })
+    expect(parseMac('90:56:82:00:00:02:0')).toEqual({ mac: '90:56:82:00:00:02' })
+    expect(parseMac('90:56:82:00:00:02:99999')).toEqual({ mac: '90:56:82:00:00:02' })
   })
 
   it.each([
     ['not a string', 42],
     ['empty', '   '],
-    ['too few octets', '90:56:82:0A:00'],
-    ['non-hex octet', '90:56:82:0A:00:ZZ'],
+    ['too few octets', '90:56:82:00:00'],
+    ['non-hex octet', '90:56:82:00:00:ZZ'],
     ['wrong bare length', '9056820000'],
   ])('returns undefined for %s', (_label, value) => {
     expect(parseMac(value)).toBeUndefined()
@@ -60,7 +60,7 @@ describe('parseMac', () => {
 
 describe('normalizeMac', () => {
   it('drops the suffix and upper-cases', () => {
-    expect(normalizeMac('90:56:82:0a:00:02:11010')).toBe('90:56:82:0A:00:02')
+    expect(normalizeMac('90:56:82:00:00:0b:11010')).toBe('90:56:82:00:00:0B')
   })
 
   it('returns undefined for anything unusable', () => {
@@ -70,11 +70,11 @@ describe('normalizeMac', () => {
 
 describe('makePlayerId', () => {
   it('matches the shape a secondary zone reports for itself', () => {
-    expect(makePlayerId('90:56:82:0a:00:02', 11_010)).toBe('90:56:82:0A:00:02:11010')
+    expect(makePlayerId('90:56:82:00:00:0c', 11_010)).toBe('90:56:82:00:00:0C:11010')
   })
 
   it('distinguishes two zones on one chassis', () => {
-    const mac = '90:56:82:0A:00:02'
+    const mac = '90:56:82:00:00:02'
 
     expect(makePlayerId(mac, 11_000)).not.toBe(makePlayerId(mac, 11_010))
   })
@@ -92,7 +92,7 @@ describe('makeGeneratedPlayerId', () => {
 
 describe('isValidPlayerId', () => {
   it.each([
-    ['a derived id', '90:56:82:0A:00:02:11010', true],
+    ['a derived id', '90:56:82:00:00:02:11010', true],
     ['a generated id', 'gen-2f1c9b1e-0000-4000-8000-000000000000', true],
     ['a hand-written label', 'study_player.1', true],
     ['empty', '', false],
@@ -112,28 +112,28 @@ describe('isValidPlayerId', () => {
 
 describe('formatEndpoint', () => {
   it('defaults to the primary control port', () => {
-    expect(formatEndpoint('192.168.4.10')).toBe('192.168.4.10:11000')
-    expect(formatEndpoint('192.168.4.10', 11_010)).toBe('192.168.4.10:11010')
+    expect(formatEndpoint('192.168.1.10')).toBe('192.168.1.10:11000')
+    expect(formatEndpoint('192.168.1.10', 11_010)).toBe('192.168.1.10:11010')
   })
 })
 
 describe('accessoryIdentityKey', () => {
   it('separates kinds for one player', () => {
-    const deviceId = '90:56:82:0A:00:02:11000'
+    const deviceId = '90:56:82:00:00:02:11000'
 
     expect(accessoryIdentityKey({ kind: 'volume', deviceId }))
       .not.toBe(accessoryIdentityKey({ kind: 'mute', deviceId }))
   })
 
   it('separates presets by level, since level is what makes them different', () => {
-    const deviceId = '90:56:82:0A:00:02:11000'
+    const deviceId = '90:56:82:00:00:02:11000'
 
     expect(accessoryIdentityKey({ kind: 'volumePreset', deviceId, volume: 20 }))
       .not.toBe(accessoryIdentityKey({ kind: 'volumePreset', deviceId, volume: 40 }))
   })
 
   it('contains no address, so re-addressing a player changes nothing', () => {
-    const key = accessoryIdentityKey({ kind: 'volume', deviceId: '90:56:82:0A:00:02:11000' })
+    const key = accessoryIdentityKey({ kind: 'volume', deviceId: '90:56:82:00:00:02:11000' })
 
     expect(key).not.toMatch(/\d+\.\d+\.\d+\.\d+/)
   })
@@ -142,7 +142,7 @@ describe('accessoryIdentityKey', () => {
 describe('hasAccessoryIdentity', () => {
   const accessory: ResolvedAccessory = {
     kind: 'volumePreset',
-    deviceId: '90:56:82:0A:00:02:11000',
+    deviceId: '90:56:82:00:00:02:11000',
     name: 'Evening',
     sliderService: 'fan',
     volume: 30,

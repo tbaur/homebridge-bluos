@@ -10,7 +10,7 @@
  * then pseudonymised, so each one arrives carrying real addresses, real MAC
  * addresses and the names of real rooms. A capture committed before that step
  * would publish all three, and a reviewer cannot tell the difference by eye —
- * `192.168.4.11` and someone's actual address look identical. The same is true
+ * `192.168.1.11` and someone's actual address look identical. The same is true
  * of a doc comment or a log example written while looking at a live player, so
  * the scan covers the whole tree — sources, the committed build output, docs,
  * scripts and tests — not just the corpus.
@@ -26,7 +26,7 @@ const REPO_ROOT = join(__dirname, '..', '..')
 const FIXTURE_DIR = join(REPO_ROOT, 'tests', 'fixtures')
 
 /** The documentation addresses the tree is pseudonymised onto. */
-const ALLOWED_IPV4 = /^192\.168\.4\.\d{1,3}$/
+const ALLOWED_IPV4 = /^192\.168\.1\.\d{1,3}$/
 
 /**
  * Addresses that have to be literal because they are the thing under test, or
@@ -56,8 +56,8 @@ const ALLOWED_LITERALS = new Set([
   '255.255.255.255',
   // Rejected shapes: an octet out of range, and a zero-padded octet that some
   // resolvers would read as octal.
-  '192.168.4.256',
-  '192.168.04.11',
+  '192.168.1.256',
+  '192.168.01.11',
 ])
 
 /**
@@ -66,7 +66,7 @@ const ALLOWED_LITERALS = new Set([
  * A zone port may follow as a seventh field, which is how a multi-zone secondary
  * reports itself.
  */
-const ALLOWED_MAC = /^90:56:82:0A:00:0[0-9A-F](?::\d{4,5})?$/
+const ALLOWED_MAC = /^90:56:82:00:00:0[0-9A-F](?::\d{4,5})?$/
 
 const IPV4_IN_TEXT = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g
 /** Colon and hyphen notation, with an optional zone-port suffix. */

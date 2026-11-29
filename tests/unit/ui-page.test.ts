@@ -184,7 +184,7 @@ async function load(config: unknown[], request?: jest.Mock): Promise<Page> {
     },
     players: () => byId('players'),
     names: () => byId('players').descendants()
-      .filter((node) => node.attributes.get('maxlength') === '64')
+      .filter((node) => node.attributes.get('aria-label') === 'Player name')
       .map((node) => node.value),
     savePluginConfig: homebridge.savePluginConfig,
     showSpinner: homebridge.showSpinner,
@@ -196,9 +196,9 @@ const configured = {
   platform: 'BluOS',
   name: 'BluOS',
   devices: [{
-    id: '90:56:82:0A:00:02:11000',
+    id: '90:56:82:00:00:02:11000',
     name: 'Zone One',
-    host: '192.168.4.11',
+    host: '192.168.1.11',
     port: 11_000,
     volumeSlider: true,
     mute: true,
@@ -238,7 +238,7 @@ describe('the settings page', () => {
   it('shows a configured player before discovery has run', async () => {
     const page = await load([configured])
 
-    expect(page.players().textContent).toContain('192.168.4.11:11000')
+    expect(page.players().textContent).toContain('192.168.1.11:11000')
     expect(page.byId('summary').textContent).toBe('1 player(s), 3 HomeKit accessory(s).')
   })
 
@@ -378,7 +378,7 @@ describe('the settings page', () => {
     const device = await saveOne(page)
 
     expect(device.sliderService).toBe('lightbulb')
-    expect(device.id).toBe('90:56:82:0A:00:02:11000')
+    expect(device.id).toBe('90:56:82:00:00:02:11000')
     expect(device.volumePresets).toEqual([{ name: 'Bedtime', volume: 12 }])
   })
 
@@ -434,9 +434,9 @@ describe('the settings page', () => {
   it('offers a battery switch on a player that has a pack', async () => {
     const request = jest.fn().mockResolvedValue({
       players: [{
-        id: '90:56:82:0A:00:04:11000',
+        id: '90:56:82:00:00:04:11000',
         name: 'Portable Speaker',
-        host: '192.168.4.13',
+        host: '192.168.1.13',
         port: 11_000,
         brand: 'Bluesound',
         model: 'PULSE FLEX 2i',
@@ -448,7 +448,7 @@ describe('the settings page', () => {
       }],
     })
     const page = await load([], request)
-    page.byId('manual-host').value = '192.168.4.13'
+    page.byId('manual-host').value = '192.168.1.13'
     page.byId('manual-probe').fire('click')
     await settle()
 
@@ -461,7 +461,7 @@ describe('the settings page', () => {
       players: [{
         id: configured.devices[0].id,
         name: 'Zone One',
-        host: '192.168.4.11',
+        host: '192.168.1.11',
         port: 11_000,
         brand: 'NAD',
         model: 'C658',
@@ -514,9 +514,9 @@ describe('the settings page', () => {
     // would mint a fan tile for each one the moment they Save.
     const request = jest.fn().mockResolvedValue({
       players: [{
-        id: '90:56:82:0A:00:03:11000',
+        id: '90:56:82:00:00:03:11000',
         name: 'Soundbar',
-        host: '192.168.4.12',
+        host: '192.168.1.12',
         port: 11_000,
         brand: 'Bluesound',
         model: 'PULSE SOUNDBAR+',
@@ -549,7 +549,7 @@ describe('the settings page', () => {
       players: [{
         id: configured.devices[0].id,
         name: 'Zone One',
-        host: '192.168.4.11',
+        host: '192.168.1.11',
         port: 11_000,
         brand: 'NAD',
         model: 'C658',
@@ -570,9 +570,9 @@ describe('the settings page', () => {
   it('flags a configured player that discovery no longer finds', async () => {
     const request = jest.fn().mockResolvedValue({
       players: [{
-        id: '90:56:82:0A:00:03:11000',
+        id: '90:56:82:00:00:03:11000',
         name: 'Soundbar',
-        host: '192.168.4.12',
+        host: '192.168.1.12',
         port: 11_000,
         brand: 'Bluesound',
         model: 'PULSE SOUNDBAR+',
@@ -593,6 +593,83 @@ describe('the settings page', () => {
     // Discovered but not yet chosen, so the configured player is all that saves.
     expect(page.byId('summary').textContent).toBe('1 player(s), 3 HomeKit accessory(s).')
     expect(page.toast.success).toHaveBeenCalledWith('Found 1 zone(s).', 'Discovery complete')
+  })
+
+  it('badges a configured player that did not answer this discovery', async () => {
+    // Configured players start out neither online nor offline, and used to keep
+    // that state through a discovery that did not find them.
+    const request = jest.fn().mockResolvedValue({ players: [] })
+    const page = await load([configured], request)
+
+    page.byId('discover').fire('click')
+    await settle()
+
+    const badges = page.players().descendants()
+      .filter((node) => node.tagName === 'span' && node.textContent === 'not found')
+    expect(badges).toHaveLength(1)
+  })
+
+  describe('a player that reports no MAC address', () => {
+    /** What the server sends for it: a freshly generated id, every time. */
+    const macless = (id: string) => ({
+      id,
+      name: 'Zone One',
+      host: '192.168.1.14',
+      port: 11_000,
+      brand: 'BluOS',
+      model: 'BluOS Player',
+      firmware: '',
+      fixedVolume: false,
+      hasBattery: false,
+      derivedIdentity: true,
+      suggested: { volumeSlider: false, mute: false, battery: false, reboot: false },
+    })
+
+    it('is listed once however often discovery runs, under its first id', async () => {
+      const request = jest.fn()
+        .mockResolvedValueOnce({ players: [macless('gen-00000000-0000-0000-0000-000000000001')] })
+        .mockResolvedValueOnce({ players: [macless('gen-00000000-0000-0000-0000-000000000002')] })
+      const page = await load([], request)
+
+      page.byId('discover').fire('click')
+      await settle()
+      page.byId('discover').fire('click')
+      await settle()
+
+      expect(page.names()).toEqual(['Zone One'])
+      const badges = page.players().descendants()
+        .filter((node) => node.tagName === 'span' && node.textContent === 'not found')
+      expect(badges).toEqual([])
+    })
+
+    it('keeps the id it was configured with, which its accessories are keyed on', async () => {
+      const saved = {
+        id: 'gen-00000000-0000-0000-0000-000000000001',
+        name: 'Zone One',
+        host: '192.168.1.14',
+        port: 11_000,
+        volumeSlider: true,
+      }
+      const request = jest.fn().mockResolvedValue({
+        players: [macless('gen-00000000-0000-0000-0000-000000000009')],
+      })
+      const page = await load([{ ...configured, devices: [saved] }], request)
+
+      page.byId('discover').fire('click')
+      await settle()
+
+      expect(page.names()).toEqual(['Zone One'])
+      const device = await saveOne(page)
+      expect(device.id).toBe('gen-00000000-0000-0000-0000-000000000001')
+    })
+  })
+
+  it('caps a preset name at the length the plugin accepts', async () => {
+    const page = await load([configured])
+
+    const presetName = page.players().descendants()
+      .find((node) => node.attributes.get('aria-label') === 'Preset name')
+    expect(presetName?.attributes.get('maxlength')).toBe('64')
   })
 
   it('explains a failed discovery instead of leaving the page silent', async () => {
@@ -623,9 +700,9 @@ describe('the settings page', () => {
   it('selects a player found by address, since asking for it is choosing it', async () => {
     const request = jest.fn().mockResolvedValue({
       players: [{
-        id: '90:56:82:0A:00:04:11000',
+        id: '90:56:82:00:00:04:11000',
         name: 'Portable Speaker',
-        host: '192.168.4.13',
+        host: '192.168.1.13',
         port: 11_000,
         brand: 'Bluesound',
         model: 'PULSE FLEX 2i',
@@ -637,17 +714,17 @@ describe('the settings page', () => {
       }],
     })
     const page = await load([], request)
-    page.byId('manual-host').value = '192.168.4.13'
+    page.byId('manual-host').value = '192.168.1.13'
     page.byId('manual-port').value = '11000'
 
     page.byId('manual-probe').fire('click')
     await settle()
 
-    expect(request).toHaveBeenCalledWith('/probe', { host: '192.168.4.13', port: 11_000 })
-    expect(page.toast.info).toHaveBeenCalledWith('Probing 192.168.4.13…', 'Probing')
+    expect(request).toHaveBeenCalledWith('/probe', { host: '192.168.1.13', port: 11_000 })
+    expect(page.toast.info).toHaveBeenCalledWith('Probing 192.168.1.13…', 'Probing')
     const device = await saveOne(page)
     expect(device).toMatchObject({
-      id: '90:56:82:0A:00:04:11000',
+      id: '90:56:82:00:00:04:11000',
       battery: true,
       volumeSlider: false,
     })
@@ -656,9 +733,9 @@ describe('the settings page', () => {
   it('offers no slider for a fixed-output player', async () => {
     const request = jest.fn().mockResolvedValue({
       players: [{
-        id: '90:56:82:0A:00:05:11000',
+        id: '90:56:82:00:00:05:11000',
         name: 'Fixed Output',
-        host: '192.168.4.14',
+        host: '192.168.1.14',
         port: 11_000,
         brand: 'NAD',
         model: 'CI 580',
@@ -674,7 +751,7 @@ describe('the settings page', () => {
     page.byId('manual-probe').fire('click')
     expect(page.toast.error).toHaveBeenCalled()
 
-    page.byId('manual-host').value = '192.168.4.14'
+    page.byId('manual-host').value = '192.168.1.14'
     page.byId('manual-probe').fire('click')
     await settle()
 

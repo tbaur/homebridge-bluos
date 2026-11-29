@@ -32,6 +32,45 @@ export function sleep(ms: number): Promise<void> {
   })
 }
 
+/**
+ * Milliseconds on a clock that only moves forward.
+ *
+ * For every interval this plugin measures: request spacing, the reboot quiet
+ * window, rediscovery and warning intervals. `Date.now()` follows the wall
+ * clock, which NTP can step backwards. A slot recorded before that step would
+ * then sit in the future, and every request waiting for it would stall until
+ * the clock caught up. Only differences between readings mean anything.
+ */
+export function monotonicNow(): number {
+  return performance.now()
+}
+
+/**
+ * Wait, keeping the process alive, but return early if the signal aborts.
+ *
+ * The timer is cleared on abort, so a cancelled request leaves nothing behind
+ * to hold a shutdown open. The caller checks `signal.aborted` afterwards.
+ */
+export async function sleepUnlessAborted(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) {
+    await sleep(ms)
+    return
+  }
+  if (signal.aborted) {
+    return
+  }
+  const pending = interruptibleSleep(ms)
+  const onAbort = (): void => {
+    pending.interrupt()
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    await pending.promise
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
 /** A wait that can be abandoned before it elapses. */
 export interface InterruptibleSleep {
   /** Resolves when the delay elapses or {@link interrupt} is called. */

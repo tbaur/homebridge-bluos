@@ -65,6 +65,15 @@ export interface ConfigValidationResult {
   warnings: string[]
   /** Devices that survived validation, in configuration order. */
   devices: ResolvedDevice[]
+  /**
+   * How many `devices[]` entries were skipped because they could not be used.
+   *
+   * A repeated id is not counted: the first entry with that id still claims its
+   * accessories. A rejected entry is different. Its accessories are still in the
+   * cache and nothing in this configuration asks for them, so the platform has
+   * to know not to read their absence as a request to remove them.
+   */
+  rejectedDevices: number
   /** Settings that belong to the platform rather than to any one player. */
   options: ResolvedPlatformOptions
 }
@@ -139,7 +148,7 @@ export function isValidHost(value: unknown): value is string {
     return false
   }
   // A four-octet dotted quad is an address, never a hostname. Falling through
-  // to HOSTNAME would accept `192.168.04.11` and `999.999.999.999`, undoing
+  // to HOSTNAME would accept `192.168.01.11` and `999.999.999.999`, undoing
   // isIpv4's canonical-form check — the exact octal-ambiguity case that check
   // exists to reject.
   if (IPV4.test(trimmed)) {
@@ -432,11 +441,15 @@ function validateDevice(input: {
     reboot: device.reboot === true,
     volumePresets: validatePresets(device.volumePresets, label, warnings),
   }
-  if (typeof device.model === 'string' && device.model.trim().length > 0) {
-    resolved.model = forLog(device.model.trim())
+  // forDisplay rather than forLog: these become HomeKit's Manufacturer and Model,
+  // which HomeKit caps at 64 characters, not the 100 a log field allows.
+  const model = typeof device.model === 'string' ? forDisplay(device.model) : undefined
+  if (model !== undefined) {
+    resolved.model = model
   }
-  if (typeof device.brand === 'string' && device.brand.trim().length > 0) {
-    resolved.brand = forLog(device.brand.trim())
+  const brand = typeof device.brand === 'string' ? forDisplay(device.brand) : undefined
+  if (brand !== undefined) {
+    resolved.brand = brand
   }
   return resolved
 }
@@ -458,6 +471,7 @@ export function validateConfig(config: unknown): ConfigValidationResult {
       errors: ['platform configuration is missing'],
       warnings,
       devices: [],
+      rejectedDevices: 0,
       options: noOptions,
     }
   }
@@ -477,20 +491,29 @@ export function validateConfig(config: unknown): ConfigValidationResult {
       errors: ['configuration has no "devices" list; open the plugin settings and run discovery'],
       warnings,
       devices: [],
+      rejectedDevices: 0,
       options,
     }
   }
   if (!Array.isArray(rawDevices)) {
-    return { errors: ['configuration "devices" must be a list'], warnings, devices: [], options }
+    return {
+      errors: ['configuration "devices" must be a list'],
+      warnings,
+      devices: [],
+      rejectedDevices: 0,
+      options,
+    }
   }
 
   const platformSlider = platform.options?.sliderService
   const devices: ResolvedDevice[] = []
   const seenIds = new Set<string>()
+  let rejectedDevices = 0
 
   rawDevices.forEach((entry, index) => {
     const device = validateDevice({ entry, index, platformSlider, warnings })
     if (device === undefined) {
+      rejectedDevices += 1
       return
     }
     if (seenIds.has(device.id)) {
@@ -523,7 +546,7 @@ export function validateConfig(config: unknown): ConfigValidationResult {
     )
   }
 
-  return { errors, warnings, devices, options }
+  return { errors, warnings, devices, rejectedDevices, options }
 }
 
 /**

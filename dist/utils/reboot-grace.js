@@ -19,6 +19,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RebootGrace = void 0;
+const timing_1 = require("./timing");
 /** Hosts we have just asked to reboot, and when that expectation expires. */
 class RebootGrace {
     graceMs;
@@ -26,7 +27,7 @@ class RebootGrace {
     expiresAt = new Map();
     /** Addresses that have gone quiet at least once inside their window. */
     sawSilence = new Set();
-    constructor(graceMs, now = Date.now) {
+    constructor(graceMs, now = timing_1.monotonicNow) {
         this.graceMs = graceMs;
         this.now = now;
     }

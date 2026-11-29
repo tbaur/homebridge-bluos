@@ -99,7 +99,7 @@ function isValidHost(value) {
         return false;
     }
     // A four-octet dotted quad is an address, never a hostname. Falling through
-    // to HOSTNAME would accept `192.168.04.11` and `999.999.999.999`, undoing
+    // to HOSTNAME would accept `192.168.01.11` and `999.999.999.999`, undoing
     // isIpv4's canonical-form check — the exact octal-ambiguity case that check
     // exists to reject.
     if (IPV4.test(trimmed)) {
@@ -352,11 +352,15 @@ function validateDevice(input) {
         reboot: device.reboot === true,
         volumePresets: validatePresets(device.volumePresets, label, warnings),
     };
-    if (typeof device.model === 'string' && device.model.trim().length > 0) {
-        resolved.model = forLog(device.model.trim());
+    // forDisplay rather than forLog: these become HomeKit's Manufacturer and Model,
+    // which HomeKit caps at 64 characters, not the 100 a log field allows.
+    const model = typeof device.model === 'string' ? forDisplay(device.model) : undefined;
+    if (model !== undefined) {
+        resolved.model = model;
     }
-    if (typeof device.brand === 'string' && device.brand.trim().length > 0) {
-        resolved.brand = forLog(device.brand.trim());
+    const brand = typeof device.brand === 'string' ? forDisplay(device.brand) : undefined;
+    if (brand !== undefined) {
+        resolved.brand = brand;
     }
     return resolved;
 }
@@ -376,6 +380,7 @@ function validateConfig(config) {
             errors: ['platform configuration is missing'],
             warnings,
             devices: [],
+            rejectedDevices: 0,
             options: noOptions,
         };
     }
@@ -394,18 +399,27 @@ function validateConfig(config) {
             errors: ['configuration has no "devices" list; open the plugin settings and run discovery'],
             warnings,
             devices: [],
+            rejectedDevices: 0,
             options,
         };
     }
     if (!Array.isArray(rawDevices)) {
-        return { errors: ['configuration "devices" must be a list'], warnings, devices: [], options };
+        return {
+            errors: ['configuration "devices" must be a list'],
+            warnings,
+            devices: [],
+            rejectedDevices: 0,
+            options,
+        };
     }
     const platformSlider = platform.options?.sliderService;
     const devices = [];
     const seenIds = new Set();
+    let rejectedDevices = 0;
     rawDevices.forEach((entry, index) => {
         const device = validateDevice({ entry, index, platformSlider, warnings });
         if (device === undefined) {
+            rejectedDevices += 1;
             return;
         }
         if (seenIds.has(device.id)) {
@@ -432,7 +446,7 @@ function validateConfig(config) {
         warnings.push('no device has a volume slider, mute switch, battery sensor, reboot switch or volume '
             + 'preset enabled, so nothing will appear in HomeKit');
     }
-    return { errors, warnings, devices, options };
+    return { errors, warnings, devices, rejectedDevices, options };
 }
 /**
  * Expand validated devices into the accessories to expose.

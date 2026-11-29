@@ -13,7 +13,7 @@
  * is worth running before a release even though CI cannot.
  *
  *   node scripts/smoke.js
- *   node scripts/smoke.js --host 192.168.4.10:11010
+ *   node scripts/smoke.js --host 192.168.1.10:11010
  *   node scripts/smoke.js --seconds 10 --hold 20 --verbose
  *
  * Output describes your network: player names, addresses and MAC addresses.

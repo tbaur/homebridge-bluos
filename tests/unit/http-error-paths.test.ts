@@ -128,7 +128,7 @@ describe('httpGet when the network misbehaves', () => {
   })
 
   it('fails a connection that never completes, without waiting out the total deadline', async () => {
-    const pending = httpGet('http://192.168.4.10:11000/SyncStatus', limits)
+    const pending = httpGet('http://192.168.1.10:11000/SyncStatus', limits)
     const connect = request().timeouts[0]
 
     expect(connect?.ms).toBe(40)
@@ -143,7 +143,7 @@ describe('httpGet when the network misbehaves', () => {
     // With `agent: false` the connection is usually still in flight when the
     // socket arrives, but a socket handed over already connected must take the
     // same path: a held long-poll is idle by design and must not be timed out.
-    const pending = httpGet('http://192.168.4.10:11000/SyncStatus', limits)
+    const pending = httpGet('http://192.168.1.10:11000/SyncStatus', limits)
     const setNoDelay = jest.fn()
     request().emit('socket', { connecting: false, setNoDelay, once: jest.fn() })
 
@@ -157,7 +157,7 @@ describe('httpGet when the network misbehaves', () => {
   })
 
   it('fails a response stream that breaks after its headers arrived', async () => {
-    const pending = httpGet('http://192.168.4.10:11000/SyncStatus', limits)
+    const pending = httpGet('http://192.168.1.10:11000/SyncStatus', limits)
     const response = respond()
     response.emit('data', Buffer.from('<SyncStatus'))
     response.emit('error', new Error('socket hang up'))
@@ -168,7 +168,7 @@ describe('httpGet when the network misbehaves', () => {
   })
 
   it('keeps the first failure, so a later one cannot change the answer', async () => {
-    const pending = httpGet('http://192.168.4.10:11000/SyncStatus', limits)
+    const pending = httpGet('http://192.168.1.10:11000/SyncStatus', limits)
     const response = respond()
     response.emit('error', new Error('first'))
     request().emit('error', new Error('second'))

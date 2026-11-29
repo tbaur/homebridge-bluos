@@ -211,9 +211,8 @@ class VolumeAccessory extends base_accessory_1.BaseAccessory {
         this.level = level;
         if (level > settings_1.VOLUME_MIN && this.context.lastNonZeroVolume !== level) {
             this.context.lastNonZeroVolume = level;
-            // This accessory only: a front-panel knob produces a level change per step,
-            // and each one would otherwise rewrite the context of every accessory in the
-            // fleet to the cache file on disk.
+            // Deferred and coalesced by the platform: a front-panel knob produces a
+            // level change per step, and each cache write rewrites the whole file.
             this.host.persistContext(this.accessory);
         }
         const { Characteristic: Char } = this.host.hap;

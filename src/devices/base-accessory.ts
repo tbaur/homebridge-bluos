@@ -25,21 +25,29 @@
 import type { PlatformAccessory, Service } from 'homebridge'
 
 import type { WriteScope } from '../api/client'
-import { HOMEKIT_WRITE_BUDGET_MS, POLL_FAILURE_REWARN_MS } from '../settings'
+import {
+  HAP_SERVICE_COMMUNICATION_FAILURE,
+  HOMEKIT_WRITE_BUDGET_MS,
+  POLL_FAILURE_REWARN_MS,
+} from '../settings'
 import type {
   AccessoryContext,
   PlayerObservation,
   RefreshReason,
   RefreshableAccessory,
 } from '../types'
-import { describeError, forDisplay, forLog, raceTimeout, TIMED_OUT } from '../utils'
+import {
+  describeError,
+  forDisplay,
+  forLog,
+  monotonicNow,
+  raceTimeout,
+  TIMED_OUT,
+} from '../utils'
 import type { AccessoryHost } from './host'
+import { requireService, type ServiceConstructor } from './services'
 
-/** A concrete HAP service class, such as `Service.Fanv2`. */
-export type ServiceConstructor = {
-  UUID: string
-  new (displayName?: string, subtype?: string): Service
-}
+export type { ServiceConstructor } from './services'
 
 /** Everything an accessory needs to attach itself to a restored accessory. */
 export interface AccessoryInit {
@@ -63,10 +71,20 @@ export abstract class BaseAccessory implements RefreshableAccessory {
   private offline = false
 
   /** Throttles repeated warnings about the same persistent failure. */
-  private lastWarningAt = 0
+  /** On the monotonic clock. Minus infinity means never warned. */
+  private lastWarningAt = Number.NEGATIVE_INFINITY
 
   /** Ensures a one-time explanation is logged only once. */
   private readonly warnedOnce = new Set<string>()
+
+  /**
+   * Write failures already logged.
+   *
+   * Two HomeKit writes can share one piece of work: a slider leaving zero sends
+   * `Active` and a level, and both wait on the same coalesced write. They see the
+   * same rejection, and it is one failure, so it gets one warning.
+   */
+  private readonly reportedFailures = new WeakSet<object>()
 
   constructor(init: AccessoryInit) {
     this.host = init.host
@@ -95,7 +113,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
     }
     this.offline = false
     this.observed = true
-    this.lastWarningAt = 0
+    this.lastWarningAt = Number.NEGATIVE_INFINITY
     this.refreshAccessoryInformation(observation)
     this.updateFromObservation(observation, reason)
   }
@@ -110,7 +128,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
   noteUnreachable(error: unknown): void {
     const wasOnline = !this.offline
     this.offline = true
-    const now = Date.now()
+    const now = monotonicNow()
     if (wasOnline || now - this.lastWarningAt > POLL_FAILURE_REWARN_MS) {
       this.lastWarningAt = now
       // The player id is included because two accessories may legitimately share a
@@ -149,9 +167,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
    * Response, which is the honest answer before the first successful poll.
    */
   protected communicationFailure(): Error {
-    return new this.host.hap.HapStatusError(
-      this.host.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
-    )
+    return new this.host.hap.HapStatusError(HAP_SERVICE_COMMUNICATION_FAILURE)
   }
 
   /** Throw if this accessory has no observed state to report. */
@@ -201,25 +217,27 @@ export abstract class BaseAccessory implements RefreshableAccessory {
    * Slow work is not cancelled when the budget runs out, only stopped being
    * waited on: the player will still apply the change, and the resulting state
    * reaches HomeKit through the poll that our own write triggers.
+   *
+   * A failure inside the budget is reported to HomeKit as
+   * `SERVICE_COMMUNICATION_FAILURE`, never as the error itself. HAP-NodeJS treats
+   * any other thrown value as a crash in the plugin, and Homebridge logs it at
+   * error level as "This plugin threw an error", which is the wrong message for
+   * a player that is switched off. The cause goes to the log here instead.
    */
   protected async completeWithinBudget(label: string, work: () => Promise<void>): Promise<void> {
-    let finished = false
-    const tracked = work()
-      .catch((error: unknown) => {
-        this.host.log.warn(`${forLog(this.displayName)} ${label} failed: ${describeError(error)}`)
-        if (!finished) {
-          // Surfaces to HomeKit as a failed write when we are still inside the
-          // budget; afterwards HAP has stopped listening and the log is all we
-          // have, which is why the message above is unconditional.
-          throw error
-        }
-      })
-      .finally(() => {
-        finished = true
-      })
+    let abandoned = false
+    const tracked = work().catch((error: unknown) => {
+      // Unconditional: once the budget has run out, HAP has stopped listening
+      // and this line is the only record that the write failed.
+      this.reportWriteFailure(label, error)
+      if (!abandoned) {
+        throw this.communicationFailure()
+      }
+    })
 
     const outcome = await raceTimeout(tracked, HOMEKIT_WRITE_BUDGET_MS)
     if (outcome === TIMED_OUT) {
+      abandoned = true
       this.host.log.debug(
         `${forLog(this.displayName)} ${label} exceeded ${HOMEKIT_WRITE_BUDGET_MS}ms; `
         + 'completing in the background',
@@ -229,6 +247,19 @@ export abstract class BaseAccessory implements RefreshableAccessory {
     }
   }
 
+  /** Warn about a failed write, once per failure however many writes shared it. */
+  private reportWriteFailure(label: string, error: unknown): void {
+    const message = `${forLog(this.displayName)} ${label} failed: ${describeError(error)}`
+    if (typeof error === 'object' && error !== null) {
+      if (this.reportedFailures.has(error)) {
+        this.host.log.debug(message)
+        return
+      }
+      this.reportedFailures.add(error)
+    }
+    this.host.log.warn(message)
+  }
+
   /**
    * The service this accessory's state lives on, created if necessary.
    *
@@ -236,11 +267,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
    * user's HomeKit room assignment, name and automations across a restart.
    */
   protected requireService(type: ServiceConstructor): Service {
-    // Matched by UUID against the restored service list rather than through
-    // `getService`, whose generic signature does not admit a concrete service
-    // subclass without a cast.
-    const existing = this.accessory.services.find((service) => service.UUID === type.UUID)
-    return existing ?? this.accessory.addService(new type(this.displayName))
+    return requireService(this.accessory, type, this.displayName)
   }
 
   /**

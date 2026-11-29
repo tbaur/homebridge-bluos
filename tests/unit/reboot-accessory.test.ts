@@ -32,7 +32,7 @@ describe('RebootAccessory', () => {
 
     await test.service('Switch').getCharacteristic('On').write(true)
 
-    expect(test.client.reboot).toHaveBeenCalledWith('192.168.4.11')
+    expect(test.client.reboot).toHaveBeenCalledWith('192.168.1.11')
     expect(test.log.calls.some((line) => line === 'info Zone One Reboot: REBOOT')).toBe(true)
   })
 
@@ -123,7 +123,7 @@ describe('RebootAccessory', () => {
     const test = harness({
       context: { kind: 'reboot' },
       displayName: 'Zone One Reboot',
-      rebooting: ['192.168.4.11'],
+      rebooting: ['192.168.1.11'],
     })
     new RebootAccessory(test)
 
@@ -131,7 +131,7 @@ describe('RebootAccessory', () => {
 
     expect(test.client.reboot).not.toHaveBeenCalled()
     expect(test.log.calls).toContain(
-      'info Zone One Reboot: 192.168.4.11 is already restarting; nothing sent',
+      'info Zone One Reboot: 192.168.1.11 is already restarting; nothing sent',
     )
   })
 
@@ -151,7 +151,7 @@ describe('RebootAccessory', () => {
 
     await test.service('Switch').getCharacteristic('On').write(true)
 
-    expect(test.expectedReboots).toEqual(['192.168.4.11'])
+    expect(test.expectedReboots).toEqual(['192.168.1.11'])
   })
 
   it('does not expect silence when the reboot never left', async () => {
@@ -159,7 +159,7 @@ describe('RebootAccessory', () => {
     new RebootAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
 
     expect(test.expectedReboots).toEqual([])
   })
@@ -170,7 +170,7 @@ describe('RebootAccessory', () => {
     new RebootAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
     jest.runOnlyPendingTimers()
 
     expect(test.service('Switch').lastValue('On')).toBe(false)
@@ -212,7 +212,9 @@ describe('RebootAccessory', () => {
     new RebootAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
+    expect(test.log.calls.some((line) => line.startsWith('warn')
+      && line.includes('no longer configured'))).toBe(true)
   })
 
   it('never touches volume or mute', async () => {

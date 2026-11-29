@@ -267,8 +267,8 @@ export interface Harness {
 
 const defaultContext: AccessoryContext = {
   kind: 'volume',
-  deviceId: '90:56:82:0A:00:02:11000',
-  host: '192.168.4.11',
+  deviceId: '90:56:82:00:00:02:11000',
+  host: '192.168.1.11',
   port: 11_000,
   brand: 'NAD',
   model: 'CI S2',
@@ -390,7 +390,7 @@ export function observation(overrides: Partial<PlayerObservation> = {}): PlayerO
     model: 'CI-S2',
     modelName: 'CI S2',
     firmware: '4.16.6',
-    mac: '90:56:82:0A:00:02',
+    mac: '90:56:82:00:00:02',
     volume: 60,
     fixedVolume: false,
     muted: false,

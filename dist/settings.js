@@ -12,7 +12,8 @@
  * can tell a vendor requirement apart from a judgement call.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_NAME_LENGTH = exports.MAX_LOG_FIELD_LENGTH = exports.DISCOVERY_VERIFY_CONCURRENCY = exports.MAX_DISCOVERY_CANDIDATES = exports.MAX_DISCOVERY_RECORDS = exports.REDISCOVERY_MIN_INTERVAL_MS = exports.FAILURES_BEFORE_REDISCOVERY = exports.MAX_DISCOVERY_TIMEOUT_SEC = exports.MIN_DISCOVERY_TIMEOUT_SEC = exports.DEFAULT_DISCOVERY_TIMEOUT_SEC = exports.MDNS_SERVICE_SECONDARY = exports.MDNS_SERVICE_PRIMARY = exports.MAX_XML_ATTRIBUTES = exports.MAX_XML_ELEMENTS = exports.MAX_XML_DEPTH = exports.MAX_XML_BYTES = exports.MUTED_DB_SENTINEL = exports.FIXED_VOLUME_SENTINEL = exports.VOLUME_MAX = exports.VOLUME_MIN = exports.MOMENTARY_RESET_MS = exports.SLIDER_COALESCE_MS = exports.DEFAULT_RESTORE_VOLUME = exports.HOMEKIT_WRITE_BUDGET_MS = exports.POLL_FAILURE_REWARN_MS = exports.POLL_FAILURES_BEFORE_UNKNOWN = exports.POLL_BACKOFF_MAX_MS = exports.POLL_BACKOFF_BASE_MS = exports.CONTROL_RATE_LIMIT_MS = exports.REBOOT_GRACE_MS = exports.REBOOT_FORM = exports.REBOOT_RESOURCE = exports.REBOOT_TIMEOUT_MS = exports.STATUS_TIMEOUT_MS = exports.CONTROL_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.SAME_RESOURCE_MIN_GAP_MS = exports.LONG_POLL_READ_SLACK_MS = exports.LONG_POLL_SEC = exports.MAX_PORT = exports.MIN_PORT = exports.DOCUMENTED_BLUOS_PORTS = exports.DEFAULT_BLUOS_PORT = exports.DEFAULT_MODEL = exports.DEFAULT_BRAND = exports.UNKNOWN_PLUGIN_VERSION = exports.PLATFORM_DEVICE_ID = exports.UUID_PREFIX = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
+exports.MAX_DISCOVERY_RECORDS = exports.REDISCOVERY_MIN_INTERVAL_MS = exports.FAILURES_BEFORE_REDISCOVERY = exports.PROBE_LOOKUP_TIMEOUT_MS = exports.MAX_DISCOVERY_TIMEOUT_SEC = exports.MIN_DISCOVERY_TIMEOUT_SEC = exports.DEFAULT_DISCOVERY_TIMEOUT_SEC = exports.MDNS_SERVICE_SECONDARY = exports.MDNS_SERVICE_PRIMARY = exports.MAX_XML_ATTRIBUTES = exports.MAX_XML_ELEMENTS = exports.MAX_XML_DEPTH = exports.MAX_XML_BYTES = exports.MUTED_DB_SENTINEL = exports.FIXED_VOLUME_SENTINEL = exports.VOLUME_MAX = exports.VOLUME_MIN = exports.MOMENTARY_RESET_MS = exports.SLIDER_COALESCE_MS = exports.DEFAULT_RESTORE_VOLUME = exports.HOMEKIT_WRITE_BUDGET_MS = exports.HAP_SERVICE_COMMUNICATION_FAILURE = exports.POLL_FAILURE_REWARN_MS = exports.POLL_FAILURES_BEFORE_UNKNOWN = exports.CONTEXT_PERSIST_DELAY_MS = exports.POLL_BACKOFF_MAX_MS = exports.POLL_BACKOFF_BASE_MS = exports.CONTROL_RATE_LIMIT_MS = exports.REBOOT_GRACE_MS = exports.REBOOT_FORM = exports.REBOOT_RESOURCE = exports.REBOOT_TIMEOUT_MS = exports.STATUS_TIMEOUT_MS = exports.CONTROL_TIMEOUT_MS = exports.CONNECT_TIMEOUT_MS = exports.PLAIN_POLL_INTERVAL_MS = exports.SAME_RESOURCE_MIN_GAP_MS = exports.LONG_POLL_READ_SLACK_MS = exports.LONG_POLL_SEC = exports.MAX_PORT = exports.MIN_PORT = exports.DOCUMENTED_BLUOS_PORTS = exports.DEFAULT_BLUOS_PORT = exports.DEFAULT_MODEL = exports.DEFAULT_BRAND = exports.UNKNOWN_PLUGIN_VERSION = exports.PLATFORM_DEVICE_ID = exports.UUID_PREFIX = exports.PLATFORM_NAME = exports.PLUGIN_NAME = void 0;
+exports.MAX_NAME_LENGTH = exports.MAX_LOG_FIELD_LENGTH = exports.DISCOVERY_VERIFY_CONCURRENCY = exports.MAX_DISCOVERY_CANDIDATES = void 0;
 exports.readPluginVersion = readPluginVersion;
 /** npm package name. Must match `package.json` `name` for Homebridge to load us. */
 exports.PLUGIN_NAME = 'homebridge-bluos';
@@ -77,6 +78,15 @@ exports.LONG_POLL_READ_SLACK_MS = 5_000;
  * apart, even if the first request returns in less than one second".
  */
 exports.SAME_RESOURCE_MIN_GAP_MS = 1_000;
+/**
+ * Shortest interval between plain reads of a player that gives no etag.
+ *
+ * API v1.7 section 2 allows a client that is not long-polling at most one
+ * request every 30 seconds. Every BluOS player measured so far sends an etag,
+ * so this only applies to firmware that does not, which would otherwise be read
+ * once a second for as long as the plugin runs.
+ */
+exports.PLAIN_POLL_INTERVAL_MS = 30_000;
 /** Connect timeout. Short so a powered-off player cannot stall startup. */
 exports.CONNECT_TIMEOUT_MS = 2_500;
 /** Total timeout for a control call (`/Volume?level=`, `/Volume?mute=`). */
@@ -119,11 +129,35 @@ exports.CONTROL_RATE_LIMIT_MS = 100;
 exports.POLL_BACKOFF_BASE_MS = 2_000;
 /** Ceiling for poll backoff. */
 exports.POLL_BACKOFF_MAX_MS = 60_000;
+/**
+ * Longest a context change waits before it is written to the accessory cache.
+ *
+ * Every `updatePlatformAccessories` call makes Homebridge serialise every cached
+ * accessory on the bridge, from every plugin, and write the file synchronously,
+ * however few accessories the call names. A front-panel knob produces a reading
+ * per step, so a write per reading blocks the event loop and wears the SD card
+ * of a typical host. What gets persisted (the slider's last level, an address
+ * that moved) is a fallback for the next launch, so a write that lands this
+ * late costs nothing. Anything still pending is written at shutdown.
+ */
+exports.CONTEXT_PERSIST_DELAY_MS = 30_000;
 /** Consecutive poll failures before an accessory reports No Response. */
 exports.POLL_FAILURES_BEFORE_UNKNOWN = 3;
 /** How long before a still-failing player is warned about again. */
 exports.POLL_FAILURE_REWARN_MS = 3_600_000;
 // --- HomeKit ---------------------------------------------------------------
+/**
+ * HAP status `SERVICE_COMMUNICATION_FAILURE`, which the Home app shows as No
+ * Response.
+ *
+ * A protocol constant written out rather than read from `hap.HAPStatus`. Some
+ * HAP-NodeJS releases declare that enum `const`, and TypeScript then copies the
+ * number into the build while others leave a property read. The emitted
+ * JavaScript would change with whichever HAP-NodeJS typings happen to be
+ * installed, and `dist/` is committed and drift-checked. The value is fixed by
+ * the HomeKit Accessory Protocol, so writing it here changes nothing at runtime.
+ */
+exports.HAP_SERVICE_COMMUNICATION_FAILURE = -70402;
 /**
  * How long a HomeKit write may block before HAP gives up on it.
  *
@@ -208,6 +242,14 @@ exports.DEFAULT_DISCOVERY_TIMEOUT_SEC = 5;
 exports.MIN_DISCOVERY_TIMEOUT_SEC = 1;
 /** Longest configurable discovery window. */
 exports.MAX_DISCOVERY_TIMEOUT_SEC = 30;
+/**
+ * How long the settings-page probe waits to resolve a hostname.
+ *
+ * The system resolver has no timeout of its own that Node exposes, and a name
+ * that cannot be resolved should fail the probe in seconds, not leave the page
+ * waiting.
+ */
+exports.PROBE_LOOKUP_TIMEOUT_MS = 3_000;
 /** Consecutive poll failures before the platform tries to re-resolve an address. */
 exports.FAILURES_BEFORE_REDISCOVERY = 3;
 /** Minimum gap between address re-resolution attempts. */

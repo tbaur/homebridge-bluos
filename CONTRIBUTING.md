@@ -39,7 +39,7 @@ npx tsc --noEmit -p tsconfig.test.json  # src + tests
 
 1. Create a feature branch:
    ```bash
-   git checkout -b feature/your-feature-name
+   git checkout -b feat/your-feature-name
    ```
 2. Make your changes
 3. Add/update tests
@@ -52,8 +52,8 @@ npx tsc --noEmit -p tsconfig.test.json  # src + tests
 
 Follow [Conventional Commits](https://www.conventionalcommits.org). PR titles drive automated releases via release-please, so use prefixes like:
 
-- `feat:` - New feature (pre-1.0 this is a patch bump)
-- `fix:` - Bug fix
+- `feat:` - New feature (a minor release)
+- `fix:` / `perf:` - Bug fix or speed-up (a patch release)
 - `docs:` / `test:` / `refactor:` / `chore:` / `ci:` - no release
 
 Example: `feat: expose a battery sensor for portable players`

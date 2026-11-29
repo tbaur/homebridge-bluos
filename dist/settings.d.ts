@@ -10,6 +10,7 @@
  * from measurements against real players cite their source, so a future reader
  * can tell a vendor requirement apart from a judgement call.
  */
+import type { HAPStatus } from 'homebridge';
 import type { PluginLogger } from './types';
 /** npm package name. Must match `package.json` `name` for Homebridge to load us. */
 export declare const PLUGIN_NAME = "homebridge-bluos";
@@ -72,6 +73,15 @@ export declare const LONG_POLL_READ_SLACK_MS = 5000;
  * apart, even if the first request returns in less than one second".
  */
 export declare const SAME_RESOURCE_MIN_GAP_MS = 1000;
+/**
+ * Shortest interval between plain reads of a player that gives no etag.
+ *
+ * API v1.7 section 2 allows a client that is not long-polling at most one
+ * request every 30 seconds. Every BluOS player measured so far sends an etag,
+ * so this only applies to firmware that does not, which would otherwise be read
+ * once a second for as long as the plugin runs.
+ */
+export declare const PLAIN_POLL_INTERVAL_MS = 30000;
 /** Connect timeout. Short so a powered-off player cannot stall startup. */
 export declare const CONNECT_TIMEOUT_MS = 2500;
 /** Total timeout for a control call (`/Volume?level=`, `/Volume?mute=`). */
@@ -114,10 +124,34 @@ export declare const CONTROL_RATE_LIMIT_MS = 100;
 export declare const POLL_BACKOFF_BASE_MS = 2000;
 /** Ceiling for poll backoff. */
 export declare const POLL_BACKOFF_MAX_MS = 60000;
+/**
+ * Longest a context change waits before it is written to the accessory cache.
+ *
+ * Every `updatePlatformAccessories` call makes Homebridge serialise every cached
+ * accessory on the bridge, from every plugin, and write the file synchronously,
+ * however few accessories the call names. A front-panel knob produces a reading
+ * per step, so a write per reading blocks the event loop and wears the SD card
+ * of a typical host. What gets persisted (the slider's last level, an address
+ * that moved) is a fallback for the next launch, so a write that lands this
+ * late costs nothing. Anything still pending is written at shutdown.
+ */
+export declare const CONTEXT_PERSIST_DELAY_MS = 30000;
 /** Consecutive poll failures before an accessory reports No Response. */
 export declare const POLL_FAILURES_BEFORE_UNKNOWN = 3;
 /** How long before a still-failing player is warned about again. */
 export declare const POLL_FAILURE_REWARN_MS = 3600000;
+/**
+ * HAP status `SERVICE_COMMUNICATION_FAILURE`, which the Home app shows as No
+ * Response.
+ *
+ * A protocol constant written out rather than read from `hap.HAPStatus`. Some
+ * HAP-NodeJS releases declare that enum `const`, and TypeScript then copies the
+ * number into the build while others leave a property read. The emitted
+ * JavaScript would change with whichever HAP-NodeJS typings happen to be
+ * installed, and `dist/` is committed and drift-checked. The value is fixed by
+ * the HomeKit Accessory Protocol, so writing it here changes nothing at runtime.
+ */
+export declare const HAP_SERVICE_COMMUNICATION_FAILURE: HAPStatus;
 /**
  * How long a HomeKit write may block before HAP gives up on it.
  *
@@ -199,6 +233,14 @@ export declare const DEFAULT_DISCOVERY_TIMEOUT_SEC = 5;
 export declare const MIN_DISCOVERY_TIMEOUT_SEC = 1;
 /** Longest configurable discovery window. */
 export declare const MAX_DISCOVERY_TIMEOUT_SEC = 30;
+/**
+ * How long the settings-page probe waits to resolve a hostname.
+ *
+ * The system resolver has no timeout of its own that Node exposes, and a name
+ * that cannot be resolved should fail the probe in seconds, not leave the page
+ * waiting.
+ */
+export declare const PROBE_LOOKUP_TIMEOUT_MS = 3000;
 /** Consecutive poll failures before the platform tries to re-resolve an address. */
 export declare const FAILURES_BEFORE_REDISCOVERY = 3;
 /** Minimum gap between address re-resolution attempts. */

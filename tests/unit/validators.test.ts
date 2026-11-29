@@ -9,6 +9,9 @@
  * the user the rest of the fleet.
  */
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import {
   forLog,
   isDiscoveryHost,
@@ -26,18 +29,18 @@ import { DEFAULT_BLUOS_PORT, MAX_NAME_LENGTH, PLATFORM_DEVICE_ID } from '../../s
 import type { ResolvedDevice } from '../../src/types'
 
 const validDevice = {
-  id: '90:56:82:0A:00:02:11000',
+  id: '90:56:82:00:00:02:11000',
   name: 'Zone One',
-  host: '192.168.4.11',
+  host: '192.168.1.11',
   port: 11_000,
   volumeSlider: true,
 }
 
 function device(overrides: Partial<ResolvedDevice> = {}): ResolvedDevice {
   return {
-    id: '90:56:82:0A:00:02:11000',
+    id: '90:56:82:00:00:02:11000',
     name: 'Zone One',
-    host: '192.168.4.11',
+    host: '192.168.1.11',
     port: 11_000,
     volumeSlider: false,
     sliderService: 'fan',
@@ -72,13 +75,13 @@ describe('forLog', () => {
 
 describe('isIpv4', () => {
   it.each([
-    ['192.168.4.11', true],
+    ['192.168.1.11', true],
     ['0.0.0.0', true],
     ['255.255.255.255', true],
-    ['192.168.4.256', false],
-    ['192.168.04.11', false],
+    ['192.168.1.256', false],
+    ['192.168.01.11', false],
     ['192.168.4', false],
-    ['192.168.4.11.1', false],
+    ['192.168.1.11.1', false],
     ['not-an-ip', false],
   ])('%s -> %s', (value, expected) => {
     expect(isIpv4(value)).toBe(expected)
@@ -87,17 +90,17 @@ describe('isIpv4', () => {
 
 describe('isValidHost', () => {
   it.each([
-    ['an address', '192.168.4.11', true],
-    ['a hostname', 'player.local', true],
-    ['a trimmed hostname', '  player.local  ', true],
+    ['an address', '192.168.1.11', true],
+    ['a hostname', 'player-1.local', true],
+    ['a trimmed hostname', '  player-1.local  ', true],
     ['empty', '', false],
-    ['a URL', 'http://192.168.4.11', false],
-    ['a host with a port', '192.168.4.11:11000', false],
+    ['a URL', 'http://192.168.1.11', false],
+    ['a host with a port', '192.168.1.11:11000', false],
     ['a path traversal attempt', '../etc', false],
     ['a space', 'my player', false],
     ['not a string', 42, false],
     // Dotted quads that fail isIpv4 must not fall through as hostnames.
-    ['a zero-padded octet', '192.168.04.11', false],
+    ['a zero-padded octet', '192.168.01.11', false],
     ['a leading-zero first octet', '010.0.0.1', false],
     ['octets out of range', '999.999.999.999', false],
   ])('%s', (_label, value, expected) => {
@@ -109,12 +112,53 @@ describe('isValidHost', () => {
   })
 })
 
+describe('the config.schema.json host field', () => {
+  // The form is the first line of defence. A host it accepts and the platform
+  // rejects is an entry that gets skipped at launch, so the two must agree.
+  const schema = JSON.parse(
+    readFileSync(join(__dirname, '..', '..', 'config.schema.json'), 'utf8'),
+  ) as {
+    schema: { properties: { devices: { items: { properties: { host: {
+      pattern: string
+      maxLength: number
+    } } } } } }
+  }
+  const host = schema.schema.properties.devices.items.properties.host
+  const pattern = new RegExp(host.pattern)
+  const formAccepts = (value: string): boolean => value.length <= host.maxLength
+    && pattern.test(value)
+
+  it.each([
+    '192.168.1.11',
+    '0.0.0.0',
+    '255.255.255.255',
+    '192.168.01.11',
+    '010.0.0.1',
+    '192.168.1.256',
+    '999.999.999.999',
+    '192.168.1',
+    '192.168.1.11.5',
+    'player-1.local',
+    'player_1',
+    'a',
+    '-a',
+    'a-',
+    'http://192.168.1.11',
+    '192.168.1.11:11000',
+    'my player',
+    'a'.repeat(253),
+    'a'.repeat(254),
+  ])('agrees with isValidHost on %s', (value) => {
+    expect(formAccepts(value)).toBe(isValidHost(value))
+  })
+})
+
 describe('isNonPrivateIpv4', () => {
   it.each([
     ['10.0.0.5', false],
     ['172.16.0.1', false],
     ['172.31.255.5', false],
-    ['192.168.4.11', false],
+    ['192.168.1.11', false],
     ['127.0.0.1', false],
     ['169.254.1.1', false],
     ['100.64.0.0', false],
@@ -124,7 +168,7 @@ describe('isNonPrivateIpv4', () => {
     ['172.32.0.1', true],
     ['100.63.255.255', true],
     ['100.128.0.1', true],
-    ['player.local', false],
+    ['player-1.local', false],
   ])('%s -> %s', (value, expected) => {
     expect(isNonPrivateIpv4(value)).toBe(expected)
   })
@@ -132,22 +176,22 @@ describe('isNonPrivateIpv4', () => {
 
 describe('isProbeableHost', () => {
   it.each([
-    ['RFC 1918', '192.168.4.11', true],
+    ['RFC 1918', '192.168.1.11', true],
     ['CGNAT / Tailscale', '100.64.1.10', true],
     ['loopback', '127.0.0.1', true],
     ['link-local', '169.254.1.1', true],
     ['single-label', 'nad-c658', true],
-    ['.local', 'bluesound.local', true],
+    ['.local', 'player-5.local', true],
     ['.localhost', 'player.localhost', true],
     ['.internal', 'study.internal', true],
     ['.home.arpa', 'player.home.arpa', true],
-    ['trimmed .local', '  pulse.local  ', true],
+    ['trimmed .local', '  player-6.local  ', true],
     ['public IPv4', '8.8.8.8', false],
     ['documentation IPv4', '203.0.113.7', false],
     ['just outside CGNAT', '100.63.255.255', false],
     ['public hostname', 'example.com', false],
     ['multi-label public', 'player.example.org', false],
-    ['zero-padded octet', '192.168.04.11', false],
+    ['zero-padded octet', '192.168.01.11', false],
     ['empty', '', false],
     ['not a string', 42, false],
   ])('%s', (_label, value, expected) => {
@@ -158,8 +202,8 @@ describe('isProbeableHost', () => {
 describe('isLoopbackIpv4', () => {
   it.each([
     ['loopback', '127.0.0.1', true],
-    ['RFC 1918', '192.168.4.11', false],
-    ['hostname', 'bluesound.local', false],
+    ['RFC 1918', '192.168.1.11', false],
+    ['hostname', 'player-5.local', false],
   ])('%s', (_label, value, expected) => {
     expect(isLoopbackIpv4(value)).toBe(expected)
   })
@@ -167,13 +211,13 @@ describe('isLoopbackIpv4', () => {
 
 describe('isDiscoveryHost', () => {
   it.each([
-    ['RFC 1918', '192.168.4.11', true],
+    ['RFC 1918', '192.168.1.11', true],
     ['CGNAT / Tailscale', '100.64.1.10', true],
     ['link-local', '169.254.1.1', true],
     ['loopback', '127.0.0.1', false],
     ['public IPv4', '8.8.8.8', false],
     ['documentation IPv4', '203.0.113.7', false],
-    ['.local hostname', 'bluesound.local', true],
+    ['.local hostname', 'player-5.local', true],
     ['empty', '', false],
   ])('%s', (_label, value, expected) => {
     expect(isDiscoveryHost(value)).toBe(expected)
@@ -235,7 +279,7 @@ describe('validateConfig', () => {
       {
         id: validDevice.id,
         name: 'Zone One',
-        host: '192.168.4.11',
+        host: '192.168.1.11',
         port: 11_000,
         volumeSlider: true,
         sliderService: 'fan',
@@ -298,7 +342,7 @@ describe('validateConfig', () => {
       devices: [{
         id: 'test-value',
         name: 'test-value',
-        host: '192.168.4.11',
+        host: '192.168.1.11',
         port: 11_000,
         volumeSlider: true,
         sliderService: '',
@@ -312,7 +356,7 @@ describe('validateConfig', () => {
     expect(result.devices).toHaveLength(1)
     expect(result.devices[0]).toEqual(expect.objectContaining({
       id: 'test-value',
-      host: '192.168.4.11',
+      host: '192.168.1.11',
       sliderService: 'fan',
       volumePresets: [{ name: 'test-value', volume: 0 }],
     }))
@@ -343,6 +387,21 @@ describe('validateConfig', () => {
 
     expect(result.devices).toHaveLength(1)
     expect(result.warnings.join(' ')).toMatch(/repeats id/)
+  })
+
+  it('counts the entries it could not use, but not a repeated id', () => {
+    // The platform keeps cached accessories while this is non-zero, so a repeat
+    // (whose first entry still claims them) must not hold removals back forever.
+    const result = validateConfig({
+      platform: 'BluOS',
+      devices: [validDevice, { name: 'Broken' }, { ...validDevice, name: 'Copy' }],
+    })
+
+    expect(result.rejectedDevices).toBe(1)
+  })
+
+  it('counts nothing rejected for a clean configuration', () => {
+    expect(validateConfig({ platform: 'BluOS', devices: [validDevice] }).rejectedDevices).toBe(0)
   })
 
   it.each([
@@ -470,6 +529,28 @@ describe('validateConfig', () => {
     })
 
     expect(result.devices[0]).toMatchObject({ model: 'CI S2', brand: 'NAD' })
+  })
+
+  it('caps a model and brand at HomeKit\'s length, not the log field\'s', () => {
+    // These become the Manufacturer and Model characteristics, which HomeKit
+    // limits to 64 characters.
+    const result = validateConfig({
+      platform: 'BluOS',
+      devices: [{ ...validDevice, model: 'm'.repeat(90), brand: 'b'.repeat(90) }],
+    })
+
+    expect(result.devices[0]?.model).toHaveLength(MAX_NAME_LENGTH)
+    expect(result.devices[0]?.brand).toHaveLength(MAX_NAME_LENGTH)
+  })
+
+  it('drops a model or brand that is blank once cleaned', () => {
+    const result = validateConfig({
+      platform: 'BluOS',
+      devices: [{ ...validDevice, model: ' \n ', brand: '' }],
+    })
+
+    expect(result.devices[0]).not.toHaveProperty('model')
+    expect(result.devices[0]).not.toHaveProperty('brand')
   })
 
   describe('volume presets', () => {

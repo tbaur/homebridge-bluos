@@ -26,13 +26,14 @@ import { BluOSClient } from './api/client'
 import type { VolumeResult } from './api/sync-status'
 import {
   FAILURES_BEFORE_REDISCOVERY,
+  PLAIN_POLL_INTERVAL_MS,
   POLL_FAILURES_BEFORE_UNKNOWN,
   POLL_BACKOFF_BASE_MS,
   POLL_BACKOFF_MAX_MS,
   REDISCOVERY_MIN_INTERVAL_MS,
 } from './settings'
 import type { PlayerObservation, PluginLogger, RefreshReason } from './types'
-import { describeError, forLog, interruptibleSleep } from './utils'
+import { describeError, forLog, interruptibleSleep, monotonicNow } from './utils'
 
 /** Collaborators and callbacks for one poller. */
 export interface DevicePollerOptions {
@@ -90,7 +91,12 @@ export class DevicePoller {
 
   private consecutiveFailures = 0
 
-  private lastRediscoveryAt = 0
+  /**
+   * When the last address lookup started, on the monotonic clock. Minus
+   * infinity means never: that clock starts near zero when the process does, so
+   * a zero here would hold back the first lookup for a minute after launch.
+   */
+  private lastRediscoveryAt = Number.NEGATIVE_INFINITY
 
   private stopped = false
 
@@ -243,6 +249,12 @@ export class DevicePoller {
         this.observation = observation
         this.options.onObservation(observation, first ? 'startup' : 'poll')
         first = false
+        if (observation.etag === undefined) {
+          // Nothing to long-poll with, so the next read would be another plain
+          // one, a second later and forever. The API allows one every 30 s. A
+          // write or a refresh still wakes this early.
+          await this.sleepInterruptibly(PLAIN_POLL_INTERVAL_MS)
+        }
       } catch (error) {
         if (this.stopped) {
           return
@@ -325,7 +337,7 @@ export class DevicePoller {
    * multicast sweep on every backoff cycle.
    */
   private async tryRediscovery(): Promise<boolean> {
-    const now = Date.now()
+    const now = monotonicNow()
     if (this.stopped || now - this.lastRediscoveryAt < REDISCOVERY_MIN_INTERVAL_MS) {
       return false
     }

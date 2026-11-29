@@ -53,6 +53,19 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
     private launchSweep;
     /** Addresses we have just asked to reboot, while silence from them is expected. */
     private readonly rebootGrace;
+    /**
+     * The most recent network sweep, shared by every player looking for its address.
+     *
+     * Without it each silent player ran its own browse and checked every zone on
+     * the network, every minute, for as long as it stayed silent.
+     */
+    private latestSweep;
+    /** When each player last asked for its address. @see findPlayer */
+    private readonly lastAddressLookup;
+    /** Accessories whose context changed since the cache was last written. */
+    private readonly unsavedContext;
+    /** Pending cache write. @see persistContext */
+    private persistTimer;
     constructor(log: Logging, config: PlatformConfig, api: API);
     get hap(): API['hap'];
     /** Homebridge hands back every accessory it restored from disk. */
@@ -61,14 +74,17 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
     observationFor(deviceId: string): PlayerObservation | undefined;
     adoptWriteResult(deviceId: string, result: VolumeResult): void;
     /**
-     * Write accessory context back to the Homebridge cache.
+     * Mark accessory context as changed, to be written to the Homebridge cache.
      *
-     * One accessory by default, because `updatePlatformAccessories` makes
-     * Homebridge serialise and rewrite the whole cache file: a front-panel volume
-     * knob produces a stream of observations, and writing every accessory's context
-     * for each of them is sustained disk churn on the SD card of a typical host.
+     * Deferred by {@link CONTEXT_PERSIST_DELAY_MS} and coalesced. Homebridge
+     * rewrites its whole cache file, synchronously, on every
+     * `updatePlatformAccessories` call however few accessories it names, so the
+     * saving comes from making fewer calls, not smaller ones. A front-panel knob
+     * turned through twenty steps becomes one write instead of twenty.
      */
     persistContext(accessory?: PlatformAccessory): void;
+    /** Write every changed context to the cache in one call. */
+    private flushContext;
     /**
      * Every address the global reboot switch should restart.
      *
@@ -115,6 +131,24 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      * they decline to send a second request to a box already on its way down.
      */
     isRebooting(host: string): boolean;
+    /**
+     * Browse the network and check what answers, recording it for reuse.
+     *
+     * A sweep that is not `complete` stops once every configured player has
+     * answered. That is enough for any configured player looking up its address,
+     * which is the only use a recorded sweep is put to.
+     */
+    private startSweep;
+    /**
+     * Find a configured player's current address, sharing sweeps between players.
+     *
+     * A player is handed the latest sweep when it started after this player last
+     * asked, or within the last {@link REDISCOVERY_MIN_INTERVAL_MS} on a first ask,
+     * and joins it if it is still running. Otherwise it starts one, which the
+     * others then share. However many players are silent, the network sees about
+     * one sweep per interval, and no player is handed a sweep it has already seen.
+     */
+    private findPlayer;
     /** Current address of a player, preferring the poller when it has one. */
     private hostOf;
     private start;
@@ -124,6 +158,12 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      *
      * Creates what is missing, adopts what matches by identity, and unregisters
      * only what configuration no longer asks for.
+     *
+     * With `keepUnmatched`, nothing is unregistered. That is the case when a
+     * `devices[]` entry had to be skipped: its accessories are among the unmatched
+     * ones, and removing them would turn a typo into lost rooms, scenes and
+     * automations. They are kept and shown as No Response until every entry is
+     * usable again, and only then can a launch tell "removed" from "unreadable".
      */
     private syncAccessories;
     private uuidFor;
@@ -135,7 +175,9 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      * one, which would silently drop it out of every scene it belongs to.
      */
     private findByIdentity;
+    /** Build a new accessory. The caller registers it, batched with the others. */
     private createAccessory;
+    /** Take over a cached accessory. The caller writes it back, batched with the others. */
     private adoptAccessory;
     private buildContext;
     /**
@@ -165,6 +207,15 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      * half-registered one.
      */
     private reportEverythingUnavailable;
+    /**
+     * Tell each handler its player is unreachable, one at a time.
+     *
+     * Guarded per handler. A throw from one, such as a characteristic missing from
+     * a hand-edited cached accessory or a service another plugin removed, must not
+     * stop the rest being marked. From inside the poll loop it would also escape
+     * as an unhandled rejection and end the Homebridge process.
+     */
+    private noteUnreachable;
     /**
      * Push No Response onto an accessory that has no handler.
      *

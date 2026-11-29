@@ -62,8 +62,9 @@ export interface AccessoryHost {
   /**
    * Persist accessory context after a change worth surviving a restart.
    *
-   * Pass the accessory whose context changed. Omitting it rewrites the context of
-   * every active accessory, which is only wanted when several changed at once.
+   * Pass the accessory whose context changed; omitting it marks every active
+   * accessory. The write is deferred and coalesced with other changes, and
+   * anything still pending is written at shutdown.
    */
   persistContext(accessory?: PlatformAccessory): void
 

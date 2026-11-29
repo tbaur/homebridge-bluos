@@ -51,7 +51,12 @@ class DevicePoller {
     /** Incremented by every local write, to invalidate responses that predate it. */
     generation = 0;
     consecutiveFailures = 0;
-    lastRediscoveryAt = 0;
+    /**
+     * When the last address lookup started, on the monotonic clock. Minus
+     * infinity means never: that clock starts near zero when the process does, so
+     * a zero here would hold back the first lookup for a minute after launch.
+     */
+    lastRediscoveryAt = Number.NEGATIVE_INFINITY;
     stopped = false;
     loop;
     abort;
@@ -185,6 +190,12 @@ class DevicePoller {
                 this.observation = observation;
                 this.options.onObservation(observation, first ? 'startup' : 'poll');
                 first = false;
+                if (observation.etag === undefined) {
+                    // Nothing to long-poll with, so the next read would be another plain
+                    // one, a second later and forever. The API allows one every 30 s. A
+                    // write or a refresh still wakes this early.
+                    await this.sleepInterruptibly(settings_1.PLAIN_POLL_INTERVAL_MS);
+                }
             }
             catch (error) {
                 if (this.stopped) {
@@ -265,7 +276,7 @@ class DevicePoller {
      * multicast sweep on every backoff cycle.
      */
     async tryRediscovery() {
-        const now = Date.now();
+        const now = (0, utils_1.monotonicNow)();
         if (this.stopped || now - this.lastRediscoveryAt < settings_1.REDISCOVERY_MIN_INTERVAL_MS) {
             return false;
         }

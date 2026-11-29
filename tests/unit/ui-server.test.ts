@@ -20,6 +20,7 @@ import {
   MAX_DISCOVERY_TIMEOUT_SEC,
   MIN_DISCOVERY_TIMEOUT_SEC,
 } from '../../src/settings'
+import { checkProbeTarget } from '../../src/utils/probe-target'
 import { isProbeableHost, isValidHost } from '../../src/utils/validators'
 
 interface UiRequestHandler {
@@ -69,12 +70,15 @@ const behaviour: {
   probed: { host: string; port: number }[]
   probeAnswers: Map<number, unknown>
   discoverTimeouts: number[]
+  /** What each hostname resolves to. A name missing here does not resolve. */
+  lookups: Map<string, string[]>
   failure?: Error
 } = {
   players: [],
   probed: [],
   probeAnswers: new Map(),
   discoverTimeouts: [],
+  lookups: new Map(),
 }
 
 class FakeDiscovery {
@@ -103,6 +107,15 @@ jest.mock(
     },
     isValidHost,
     isProbeableHost,
+    checkProbeTarget: async (host: string) => checkProbeTarget(host, {
+      lookup: async (name) => {
+        const addresses = behaviour.lookups.get(name)
+        if (addresses === undefined) {
+          throw new Error(`getaddrinfo ENOTFOUND ${name}`)
+        }
+        return addresses
+      },
+    }),
     DOCUMENTED_BLUOS_PORTS,
     DEFAULT_DISCOVERY_TIMEOUT_SEC,
     MIN_DISCOVERY_TIMEOUT_SEC,
@@ -134,15 +147,15 @@ function handler(server: FakeUiServer, path: string): UiRequestHandler {
 }
 
 const player = {
-  id: '90:56:82:0A:00:02:11000',
+  id: '90:56:82:00:00:02:11000',
   name: 'Zone One',
-  host: '192.168.4.11',
+  host: '192.168.1.11',
   port: 11_000,
   brand: 'NAD',
   model: 'CI-S2',
   modelName: 'CI S2',
   firmware: '4.16.6',
-  mac: '90:56:82:0A:00:02',
+  mac: '90:56:82:00:00:02',
   fixedVolume: false,
   hasBattery: false,
 }
@@ -153,6 +166,7 @@ describe('the configuration UI backend', () => {
     behaviour.probed = []
     behaviour.probeAnswers = new Map()
     behaviour.discoverTimeouts = []
+    behaviour.lookups = new Map()
     delete behaviour.failure
   })
 
@@ -288,7 +302,7 @@ describe('the configuration UI backend', () => {
     it('refuses a host that is not an address or a hostname', async () => {
       const server = load()
 
-      for (const host of ['', '   ', 'not a host', '192.168.4.11; rm -rf /', 'http://x/y', 999]) {
+      for (const host of ['', '   ', 'not a host', '192.168.1.11; rm -rf /', 'http://x/y', 999]) {
         await expect(handler(server, '/probe')({ host })).rejects.toMatchObject({
           name: 'RequestError',
           message: 'Enter a valid IP address or hostname.',
@@ -301,16 +315,16 @@ describe('the configuration UI backend', () => {
       behaviour.probeAnswers.set(11_000, player)
       const server = load()
 
-      await handler(server, '/probe')({ host: '  192.168.4.11  ', port: 11_000 })
+      await handler(server, '/probe')({ host: '  192.168.1.11  ', port: 11_000 })
 
-      expect(behaviour.probed).toEqual([{ host: '192.168.4.11', port: 11_000 }])
+      expect(behaviour.probed).toEqual([{ host: '192.168.1.11', port: 11_000 }])
     })
 
     it('tries every documented port when none is given, and nothing else', async () => {
       behaviour.probeAnswers.set(11_000, player)
       const server = load()
 
-      await handler(server, '/probe')({ host: '192.168.4.11' })
+      await handler(server, '/probe')({ host: '192.168.1.11' })
 
       expect(behaviour.probed.map((endpoint) => endpoint.port)).toEqual([...DOCUMENTED_BLUOS_PORTS])
     })
@@ -319,9 +333,9 @@ describe('the configuration UI backend', () => {
       behaviour.probeAnswers.set(11_020, player)
       const server = load()
 
-      await handler(server, '/probe')({ host: '192.168.4.11', port: 11_020 })
+      await handler(server, '/probe')({ host: '192.168.1.11', port: 11_020 })
 
-      expect(behaviour.probed).toEqual([{ host: '192.168.4.11', port: 11_020 }])
+      expect(behaviour.probed).toEqual([{ host: '192.168.1.11', port: 11_020 }])
     })
 
     it('refuses a port BluOS does not use, rather than probing it', async () => {
@@ -330,7 +344,7 @@ describe('the configuration UI backend', () => {
       const server = load()
 
       for (const port of [22, 70_000, 0, 8_080]) {
-        await expect(handler(server, '/probe')({ host: '192.168.4.11', port }))
+        await expect(handler(server, '/probe')({ host: '192.168.1.11', port }))
           .rejects.toMatchObject({
             name: 'RequestError',
             message: expect.stringContaining('is not a BluOS control port'),
@@ -365,7 +379,7 @@ describe('the configuration UI backend', () => {
       behaviour.probeAnswers.set(11_010, { ...player, id: 'zone:11010', port: 11_010 })
       const server = load()
 
-      const result = await handler(server, '/probe')({ host: '192.168.4.11' }) as {
+      const result = await handler(server, '/probe')({ host: '192.168.1.11' }) as {
         players: { port: number }[]
       }
 
@@ -375,20 +389,46 @@ describe('the configuration UI backend', () => {
     it('says what it tried when nothing answered', async () => {
       const server = load()
 
-      await expect(handler(server, '/probe')({ host: '192.168.4.11', port: 11_000 }))
+      await expect(handler(server, '/probe')({ host: '192.168.1.11', port: 11_000 }))
         .rejects.toMatchObject({
           name: 'RequestError',
-          message: 'Nothing answered at 192.168.4.11 on port 11000.',
+          message: 'Nothing answered at 192.168.1.11 on port 11000.',
         })
     })
 
     it('accepts a hostname as well as an address', async () => {
       behaviour.probeAnswers.set(11_000, player)
+      behaviour.lookups.set('player-5.local', ['192.168.1.11'])
       const server = load()
 
-      await handler(server, '/probe')({ host: 'bluesound.local', port: 11_000 })
+      await handler(server, '/probe')({ host: 'player-5.local', port: 11_000 })
 
-      expect(behaviour.probed).toEqual([{ host: 'bluesound.local', port: 11_000 }])
+      // The name is what gets saved, so it is what gets probed.
+      expect(behaviour.probed).toEqual([{ host: 'player-5.local', port: 11_000 }])
+    })
+
+    it('refuses a local-looking name that resolves to a public address', async () => {
+      // A single-label name can pick up a DNS search domain and land anywhere.
+      behaviour.lookups.set('player', ['203.0.113.7'])
+      const server = load()
+
+      await expect(handler(server, '/probe')({ host: 'player', port: 11_000 }))
+        .rejects.toMatchObject({
+          name: 'RequestError',
+          message: expect.stringContaining('outside your local network'),
+        })
+      expect(behaviour.probed).toEqual([])
+    })
+
+    it('says so when a name cannot be found', async () => {
+      const server = load()
+
+      await expect(handler(server, '/probe')({ host: 'player-5.local', port: 11_000 }))
+        .rejects.toMatchObject({
+          name: 'RequestError',
+          message: 'Could not find an IPv4 address for player-5.local. BluOS players are reached over IPv4.',
+        })
+      expect(behaviour.probed).toEqual([])
     })
   })
 

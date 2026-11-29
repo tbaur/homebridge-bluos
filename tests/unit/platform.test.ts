@@ -14,7 +14,14 @@
 import type { API, PlatformAccessory, PlatformConfig } from 'homebridge'
 
 import { BluOSPlatform } from '../../src/platform'
-import { PLATFORM_DEVICE_ID, PLATFORM_NAME, PLUGIN_NAME, REBOOT_GRACE_MS, UUID_PREFIX } from '../../src/settings'
+import {
+  CONTEXT_PERSIST_DELAY_MS,
+  PLATFORM_DEVICE_ID,
+  PLATFORM_NAME,
+  PLUGIN_NAME,
+  REBOOT_GRACE_MS,
+  UUID_PREFIX,
+} from '../../src/settings'
 import type { AccessoryContext, DiscoveredPlayer } from '../../src/types'
 import { fakeHap, FakeAccessory, fakeLogger, FakeService, observation } from '../helpers/hap'
 
@@ -71,6 +78,8 @@ interface Fixture {
   platform: BluOSPlatform
   log: ReturnType<typeof fakeLogger>
   registered: PlatformAccessory[]
+  /** How many register calls were made, each of which rewrites the cache. */
+  registrations: number
   unregistered: PlatformAccessory[]
   updated: PlatformAccessory[][]
   launch: () => void
@@ -78,9 +87,9 @@ interface Fixture {
 }
 
 const device = {
-  id: '90:56:82:0A:00:02:11000',
+  id: '90:56:82:00:00:02:11000',
   name: 'Zone One',
-  host: '192.168.4.11',
+  host: '192.168.1.11',
   port: 11_000,
   volumeSlider: true,
   mute: true,
@@ -94,6 +103,7 @@ function uuidOf(key: string): string {
 function build(config: Partial<PlatformConfig> = {}): Fixture {
   const log = fakeLogger()
   const registered: PlatformAccessory[] = []
+  let registrations = 0
   const unregistered: PlatformAccessory[] = []
   const updated: PlatformAccessory[][] = []
   const events = new Map<string, (() => void)[]>()
@@ -112,6 +122,7 @@ function build(config: Partial<PlatformConfig> = {}): Fixture {
       _platform: string,
       accessories: PlatformAccessory[],
     ) => {
+      registrations += 1
       registered.push(...accessories)
     },
     unregisterPlatformAccessories: (
@@ -142,6 +153,9 @@ function build(config: Partial<PlatformConfig> = {}): Fixture {
     platform,
     log,
     registered,
+    get registrations() {
+      return registrations
+    },
     unregistered,
     updated,
     launch: () => fire('didFinishLaunching'),
@@ -200,8 +214,8 @@ describe('BluOSPlatform', () => {
       test.launch()
 
       expect(test.registered.map((accessory) => accessory.UUID)).toEqual([
-        uuidOf('90:56:82:0A:00:02:11000:volume'),
-        uuidOf('90:56:82:0A:00:02:11000:mute'),
+        uuidOf('90:56:82:00:00:02:11000:volume'),
+        uuidOf('90:56:82:00:00:02:11000:mute'),
       ])
       expect(test.registered.every((accessory) => !accessory.UUID.includes('192.168'))).toBe(true)
     })
@@ -231,8 +245,8 @@ describe('BluOSPlatform', () => {
       test.launch()
 
       expect(test.registered.map((accessory) => accessory.UUID)).toEqual([
-        uuidOf('90:56:82:0A:00:02:11000:volumePreset:15'),
-        uuidOf('90:56:82:0A:00:02:11000:volumePreset:80'),
+        uuidOf('90:56:82:00:00:02:11000:volumePreset:15'),
+        uuidOf('90:56:82:00:00:02:11000:volumePreset:80'),
       ])
     })
 
@@ -258,7 +272,7 @@ describe('BluOSPlatform', () => {
   describe('a restart', () => {
     it('reuses a cached accessory instead of registering a new one', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
-      const uuid = uuidOf('90:56:82:0A:00:02:11000:volume')
+      const uuid = uuidOf('90:56:82:00:00:02:11000:volume')
       test.platform.configureAccessory(cached(uuid, 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
@@ -275,7 +289,7 @@ describe('BluOSPlatform', () => {
 
     it('keeps the serial number, which HomeKit treats as the hardware identity', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
-      const uuid = uuidOf('90:56:82:0A:00:02:11000:volume')
+      const uuid = uuidOf('90:56:82:00:00:02:11000:volume')
       test.platform.configureAccessory(cached(uuid, 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
@@ -290,7 +304,7 @@ describe('BluOSPlatform', () => {
 
     it('carries the remembered level across the restart', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
-      const uuid = uuidOf('90:56:82:0A:00:02:11000:volume')
+      const uuid = uuidOf('90:56:82:00:00:02:11000:volume')
       test.platform.configureAccessory(cached(uuid, 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
@@ -310,7 +324,7 @@ describe('BluOSPlatform', () => {
       // one handed to updatePlatformAccessories, and the next launch has to find
       // the level still in it.
       const first = build({ devices: [{ ...device, mute: false }] })
-      const accessory = cached(uuidOf('90:56:82:0A:00:02:11000:volume'), 'Zone One', {
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
         serialNumber: 'kept',
@@ -318,11 +332,16 @@ describe('BluOSPlatform', () => {
       })
       first.platform.configureAccessory(accessory)
       first.launch()
+      const writesAtLaunch = first.updated.length
 
       first.platform['publish'](device.id, observation({ volume: 47 }), 'poll')
+      first.shutdown()
 
-      const written = first.updated.flat().filter((entry) => entry.UUID === accessory.UUID)
-      expect((written[written.length - 1]?.context as AccessoryContext).lastNonZeroVolume).toBe(47)
+      // A write made after the level arrived, not the one from launch, which
+      // shares the context object and would pass on its own.
+      const written = first.updated.slice(writesAtLaunch).flat()
+      expect(written).toContain(accessory)
+      expect((accessory.context as AccessoryContext).lastNonZeroVolume).toBe(47)
 
       const second = build({ devices: [{ ...device, mute: false }] })
       second.platform.configureAccessory(afterRestart(accessory))
@@ -331,11 +350,106 @@ describe('BluOSPlatform', () => {
       expect((second.updated.flat()[0]?.context as AccessoryContext).lastNonZeroVolume).toBe(47)
     })
 
+    it('defers a new level\'s cache write and folds a run of them into one', () => {
+      // Homebridge rewrites its whole cache file, synchronously, on every
+      // update call. A knob turned through several steps must not become a
+      // write per step.
+      const test = build({ devices: [{ ...device, mute: false }] })
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
+        kind: 'volume',
+        deviceId: device.id,
+        serialNumber: 'kept',
+        sliderService: 'fan',
+      })
+      test.platform.configureAccessory(accessory)
+      test.launch()
+      const writesAtLaunch = test.updated.length
+
+      for (const volume of [30, 31, 32]) {
+        test.platform['publish'](device.id, observation({ volume }), 'poll')
+      }
+      expect(test.updated).toHaveLength(writesAtLaunch)
+
+      test.shutdown()
+
+      expect(test.updated.slice(writesAtLaunch)).toEqual([[accessory]])
+      expect((accessory.context as AccessoryContext).lastNonZeroVolume).toBe(32)
+    })
+
+    it('writes a deferred level once the delay has passed', () => {
+      const test = build({ devices: [{ ...device, mute: false }] })
+      // Advancing the clock starts the pollers, so give them a client that never
+      // answers instead of one that reaches for the network.
+      const never = new Promise<never>(() => undefined)
+      jest.spyOn(test.platform.client, 'readSyncStatus').mockReturnValue(never)
+      jest.spyOn(test.platform.client, 'pollSyncStatus').mockReturnValue(never)
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
+        kind: 'volume',
+        deviceId: device.id,
+        serialNumber: 'kept',
+        sliderService: 'fan',
+      })
+      test.platform.configureAccessory(accessory)
+      test.launch()
+      const writesAtLaunch = test.updated.length
+
+      test.platform['publish'](device.id, observation({ volume: 40 }), 'poll')
+      jest.advanceTimersByTime(CONTEXT_PERSIST_DELAY_MS - 1)
+      expect(test.updated).toHaveLength(writesAtLaunch)
+      jest.advanceTimersByTime(1)
+
+      expect(test.updated.slice(writesAtLaunch)).toEqual([[accessory]])
+      test.shutdown()
+    })
+
+    it('writes every adopted accessory back in one call at launch', () => {
+      const test = build({ devices: [device] })
+      for (const kind of ['volume', 'mute'] as const) {
+        test.platform.configureAccessory(cached(uuidOf(`${device.id}:${kind}`), `Zone One ${kind}`, {
+          kind,
+          deviceId: device.id,
+          serialNumber: kind,
+          sliderService: 'fan',
+        }))
+      }
+
+      test.launch()
+
+      expect(test.updated).toHaveLength(1)
+      expect(test.updated[0]).toHaveLength(2)
+    })
+
+    it('still registers the others when one accessory fails to set up', () => {
+      // Registration is one batched call, so a throw that escaped the loop would
+      // keep every accessory built before it out of HomeKit as well.
+      const test = build({ devices: [device] })
+      const target = test.platform as unknown as { createAccessory: (...args: unknown[]) => unknown }
+      jest.spyOn(target, 'createAccessory').mockImplementationOnce(() => {
+        throw new Error('HAP refused the service')
+      })
+
+      test.launch()
+
+      expect(test.registered.map((accessory) => accessory.displayName)).toEqual(['Zone One Mute'])
+      expect(test.log.calls.some((line) => line.startsWith('warn')
+        && line.includes('could not set up Zone One Volume'))).toBe(true)
+      expect(test.log.calls.some((line) => line.includes('failed to start'))).toBe(false)
+    })
+
+    it('registers every new accessory in one call at launch', () => {
+      const test = build({ devices: [device] })
+
+      test.launch()
+
+      expect(test.registrations).toBe(1)
+      expect(test.registered).toHaveLength(2)
+    })
+
     it('writes identity the player corrected into the cache too', () => {
       // Brand and model come off the wire and are only ever written by a handler,
       // so they reach the cache by the same route as the remembered level.
       const test = build({ devices: [{ ...device, mute: false }] })
-      const accessory = cached(uuidOf('90:56:82:0A:00:02:11000:volume'), 'Zone One', {
+      const accessory = cached(uuidOf('90:56:82:00:00:02:11000:volume'), 'Zone One', {
         kind: 'volume',
         deviceId: device.id,
         serialNumber: 'kept',
@@ -439,7 +553,7 @@ describe('BluOSPlatform', () => {
     it('renames an accessory the user renamed in configuration', () => {
       const test = build({ devices: [{ ...device, name: 'Study', mute: false }] })
       test.platform.configureAccessory(cached(
-        uuidOf('90:56:82:0A:00:02:11000:volume'),
+        uuidOf('90:56:82:00:00:02:11000:volume'),
         'Zone One',
         { kind: 'volume', deviceId: device.id, serialNumber: 'kept', sliderService: 'fan' },
       ))
@@ -453,7 +567,7 @@ describe('BluOSPlatform', () => {
     it('removes an accessory the configuration no longer asks for', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
       test.platform.configureAccessory(cached(
-        uuidOf('90:56:82:0A:00:02:11000:mute'),
+        uuidOf('90:56:82:00:00:02:11000:mute'),
         'Zone One Mute',
         { kind: 'mute', deviceId: device.id, serialNumber: 'gone', sliderService: 'fan' },
       ))
@@ -466,7 +580,7 @@ describe('BluOSPlatform', () => {
     it('skips a cached accessory whose context cannot be read, without deleting it', () => {
       const test = build({ devices: [{ ...device, mute: false }] })
       test.platform.configureAccessory(cached(
-        uuidOf('90:56:82:0A:00:02:11000:volume'),
+        uuidOf('90:56:82:00:00:02:11000:volume'),
         'Zone One',
         { kind: 'volume', deviceId: device.id, sliderService: 'fan' },
       ))
@@ -540,6 +654,38 @@ describe('BluOSPlatform', () => {
         && line.includes('Remove it in the Homebridge UI'))).toBe(true)
     })
 
+    it('marks every kept accessory as No Response even when one of them throws', () => {
+      const test = build({ devices: 'everything' as never })
+      const volume = cached('uuid:volume', 'Zone One', {
+        kind: 'volume',
+        deviceId: device.id,
+        serialNumber: 'volume',
+        sliderService: 'fan',
+      })
+      const fan = (volume as unknown as FakeAccessory).addService(new FakeService('Fanv2'))
+      Object.defineProperty(fan.getCharacteristic('RotationSpeed'), 'updates', {
+        get() {
+          throw new Error('HAP is unhappy')
+        },
+      })
+      const mute = cached('uuid:mute', 'Zone One Mute', {
+        kind: 'mute',
+        deviceId: device.id,
+        serialNumber: 'mute',
+        sliderService: 'fan',
+      })
+      test.platform.configureAccessory(volume)
+      test.platform.configureAccessory(mute)
+
+      test.launch()
+
+      const muteSwitch = (mute as unknown as FakeAccessory).getService('Switch')
+      expect(muteSwitch?.lastValue('On')).toBeInstanceOf(Error)
+      expect(test.log.calls.some((line) => line.includes('could not be marked unavailable')))
+        .toBe(true)
+      expect(test.log.calls.some((line) => line.includes('failed to start'))).toBe(false)
+    })
+
     it('explains that nothing was lost', () => {
       const test = build({ devices: 'everything' as never })
 
@@ -577,7 +723,7 @@ describe('BluOSPlatform', () => {
         devices: [{
           id: 'test-value',
           name: 'test-value',
-            host: '192.168.4.11',
+          host: '192.168.1.11',
           port: 11_000,
           volumeSlider: true,
           sliderService: '',
@@ -600,6 +746,53 @@ describe('BluOSPlatform', () => {
       expect(test.registered).toHaveLength(2)
       expect(test.log.calls.some((line) => line.startsWith('warn'))).toBe(true)
     })
+
+    it('keeps the accessories of a player whose entry it had to skip', () => {
+      // A typo in one player's host used to unregister that player's accessories,
+      // and an unregistered accessory takes its rooms, scenes and automations
+      // with it for good. The platform stays enabled for the other players.
+      const other = {
+        ...device,
+        id: '90:56:82:00:00:03:11000',
+        name: 'Zone Two',
+        host: '192.168.1.12',
+        mute: false,
+      }
+      const test = build({ devices: [device, { ...other, host: '192.168.1.300' }] })
+      const kept = cached(uuidOf('90:56:82:00:00:03:11000:volume'), 'Zone Two Volume', {
+        kind: 'volume',
+        deviceId: other.id,
+        serialNumber: 'kept',
+        sliderService: 'fan',
+      })
+      const fan = (kept as unknown as FakeAccessory).addService(new FakeService('Fanv2'))
+      fan.getCharacteristic('RotationSpeed')
+      test.platform.configureAccessory(kept)
+
+      test.launch()
+
+      expect(test.platform.isDisabled).toBe(false)
+      expect(test.unregistered).toEqual([])
+      expect(fan.lastValue('RotationSpeed')).toBeInstanceOf(Error)
+      expect(test.log.calls.some((line) => line.startsWith('warn')
+        && line.includes('keeping 1 cached accessory(s)')
+        && line.includes('Zone Two Volume'))).toBe(true)
+    })
+
+    it('removes nothing while any entry is unusable, even an accessory it no longer wants', () => {
+      // A skipped entry could be the one that still asks for this accessory, so
+      // removal waits until the whole configuration can be read.
+      const test = build({ devices: [{ ...device, mute: false }, { name: 'Broken' }] })
+      test.platform.configureAccessory(cached(
+        uuidOf('90:56:82:00:00:02:11000:mute'),
+        'Zone One Mute',
+        { kind: 'mute', deviceId: device.id, serialNumber: 'kept', sliderService: 'fan' },
+      ))
+
+      test.launch()
+
+      expect(test.unregistered).toEqual([])
+    })
   })
 
   describe('the accessory host contract', () => {
@@ -618,7 +811,7 @@ describe('BluOSPlatform', () => {
       test.launch()
 
       expect(test.platform.endpointFor(device.id)).toEqual({
-        host: '192.168.4.11',
+        host: '192.168.1.11',
         port: 11_000,
       })
     })
@@ -682,15 +875,15 @@ describe('BluOSPlatform', () => {
     })
 
     it('unions configured players with whatever the sweep finds', async () => {
-      SilentDiscovery.found = [player('90:56:82:0A:00:03:11000', 'Kitchen', '192.168.4.12')]
+      SilentDiscovery.found = [player('90:56:82:00:00:03:11000', 'Kitchen', '192.168.1.12')]
       const test = build(withGlobal)
       test.launch()
 
       const targets = await test.platform.rebootTargets()
 
       expect(targets).toEqual([
-        { host: '192.168.4.11', names: ['Zone One'] },
-        { host: '192.168.4.12', names: ['Kitchen'] },
+        { host: '192.168.1.11', names: ['Zone One'] },
+        { host: '192.168.1.12', names: ['Kitchen'] },
       ])
     })
 
@@ -702,21 +895,21 @@ describe('BluOSPlatform', () => {
       const targets = await test.platform.rebootTargets()
 
       // One target, under the name the user chose rather than the app's.
-      expect(targets).toEqual([{ host: '192.168.4.11', names: ['Zone One'] }])
+      expect(targets).toEqual([{ host: '192.168.1.11', names: ['Zone One'] }])
     })
 
     it('collapses both zones of one chassis into a single target', async () => {
       // Reboot is served on port 80, one server per box, so a second request
       // would only land on a chassis already going down.
       SilentDiscovery.found = [
-        player('90:56:82:0A:00:02:11010', 'Zone Two', '192.168.4.11', 11_010),
+        player('90:56:82:00:00:02:11010', 'Zone Two', '192.168.1.11', 11_010),
       ]
       const test = build(withGlobal)
       test.launch()
 
       const targets = await test.platform.rebootTargets()
 
-      expect(targets).toEqual([{ host: '192.168.4.11', names: ['Zone One', 'Zone Two'] }])
+      expect(targets).toEqual([{ host: '192.168.1.11', names: ['Zone One', 'Zone Two'] }])
     })
 
     it('names the rooms that share a chassis with a given player', async () => {
@@ -826,7 +1019,7 @@ describe('BluOSPlatform', () => {
       test.platform.expectReboot(device.host)
 
       expect(test.platform.isRebooting(device.host)).toBe(true)
-      expect(test.platform.isRebooting('192.168.4.99')).toBe(false)
+      expect(test.platform.isRebooting('192.168.1.99')).toBe(false)
     })
 
     it('stops reporting the address as restarting once the window has ended', () => {
@@ -834,7 +1027,7 @@ describe('BluOSPlatform', () => {
       test.launch()
       test.platform.expectReboot(device.host)
 
-      jest.setSystemTime(Date.now() + REBOOT_GRACE_MS + 1)
+      jest.spyOn(performance, 'now').mockReturnValue(performance.now() + REBOOT_GRACE_MS + 1)
 
       expect(test.platform.isRebooting(device.host)).toBe(false)
     })
@@ -847,7 +1040,7 @@ describe('BluOSPlatform', () => {
       // advancing timers. Advancing them fires the poller stagger and starts a
       // real poll loop, which breaks this file's "timers are held" invariant
       // and leaves a handle open that stops Jest exiting.
-      jest.setSystemTime(Date.now() + REBOOT_GRACE_MS + 1)
+      jest.spyOn(performance, 'now').mockReturnValue(performance.now() + REBOOT_GRACE_MS + 1)
 
       test.platform['reportUnavailable'](device.id, timeout())
 

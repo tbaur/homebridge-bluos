@@ -24,6 +24,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TIMED_OUT = void 0;
 exports.sleep = sleep;
+exports.monotonicNow = monotonicNow;
+exports.sleepUnlessAborted = sleepUnlessAborted;
 exports.interruptibleSleep = interruptibleSleep;
 exports.raceTimeout = raceTimeout;
 /**
@@ -35,6 +37,44 @@ function sleep(ms) {
     return new Promise((resolve) => {
         setTimeout(resolve, Math.max(0, ms));
     });
+}
+/**
+ * Milliseconds on a clock that only moves forward.
+ *
+ * For every interval this plugin measures: request spacing, the reboot quiet
+ * window, rediscovery and warning intervals. `Date.now()` follows the wall
+ * clock, which NTP can step backwards. A slot recorded before that step would
+ * then sit in the future, and every request waiting for it would stall until
+ * the clock caught up. Only differences between readings mean anything.
+ */
+function monotonicNow() {
+    return performance.now();
+}
+/**
+ * Wait, keeping the process alive, but return early if the signal aborts.
+ *
+ * The timer is cleared on abort, so a cancelled request leaves nothing behind
+ * to hold a shutdown open. The caller checks `signal.aborted` afterwards.
+ */
+async function sleepUnlessAborted(ms, signal) {
+    if (signal === undefined) {
+        await sleep(ms);
+        return;
+    }
+    if (signal.aborted) {
+        return;
+    }
+    const pending = interruptibleSleep(ms);
+    const onAbort = () => {
+        pending.interrupt();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+        await pending.promise;
+    }
+    finally {
+        signal.removeEventListener('abort', onAbort);
+    }
 }
 /**
  * Wait, but allow the wait to be cut short.

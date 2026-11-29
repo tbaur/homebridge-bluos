@@ -1,6 +1,6 @@
 # BluOS Custom Integration API: what this plugin relies on
 
-A reference for the subset of the API this plugin uses, and for the places where real hardware and the published specification disagree. Everything marked **verified** was measured against physical players running BluOS firmware **4.16.6**: a NAD C658, a two-zone NAD CI S2, a Bluesound P430 soundbar and a battery-equipped portable. The recorded responses are committed under [`tests/fixtures`](../tests/fixtures), so the parser is tested against what the firmware actually sends, not against what the specification implies.
+A reference for the subset of the API this plugin uses, and for the places where real hardware and the published specification disagree. Everything marked **verified** was measured against physical players: a NAD C658, a two-zone NAD CI S2, a Bluesound P430 soundbar and a battery-equipped portable, running BluOS firmware **4.16.6**. The reboot measurements were taken later, on a CI S2 running **4.16.22**, and say so where they appear. The recorded responses are committed under [`tests/fixtures`](../tests/fixtures), so the parser is tested against what the firmware actually sends, not against what the specification implies.
 
 Specification references are to **Custom Integration API v1.7**.
 
@@ -21,7 +21,7 @@ Spec §2, phrased as requirements and not as advice:
 - **At least one second** between two consecutive requests for the *same resource*, "even if the first request returns in less than one second"
 - **At most one request every 30 seconds** when long-polling is not used
 
-The first is enforced in `api/client.ts` and not at the call sites, so no caller can violate it by accident. The second does not arise: every zone is long-polled, and a plain read happens only for the single cycle that follows a write, an address change or a failure, which the one-second rule already paces. The plugin adds two rules of its own: 100 ms between control calls to one endpoint, so a HomeKit scene touching several tiles cannot burst a player, and serialised writes per *chassis*, because the zones of a CI S2 are one box on one IP.
+The first is enforced in `api/client.ts` and not at the call sites, so no caller can violate it by accident. The second rarely arises: every zone is long-polled, and a plain read happens only for the single cycle that follows a write, an address change or a failure, which the one-second rule already paces. A player that answers without an etag has nothing to long-poll with, so the poller then waits 30 seconds before its next plain read. The plugin adds two rules of its own: 100 ms between control calls to one endpoint, so a HomeKit scene touching several tiles cannot burst a player, and serialised writes per *chassis*, because the zones of a CI S2 are one box on one IP.
 
 ## `/SyncStatus`
 
@@ -30,11 +30,11 @@ The state read. Volume, mute and grouping all come from here.
 A recorded response from a NAD C658, complete apart from line wrapping. The wire form is one line, and the addresses and the MAC are pseudonymised, as everything in [`tests/fixtures`](../tests/fixtures) is:
 
 ```xml
-<SyncStatus etag="9" syncStat="9" version="4.16.6" id="192.168.4.10:11000"
+<SyncStatus etag="9" syncStat="9" version="4.16.6" id="192.168.1.10:11000"
             db="-42" volume="41" name="Amplifier" model="C658" modelName="C658"
             class="streamer" icon="/images/players/C658_nt.png" brand="NAD"
             schemaVersion="34" initialized="true"
-            mac="90:56:82:0A:00:01"><bluetoothOutput></bluetoothOutput></SyncStatus>
+            mac="90:56:82:00:00:01"><bluetoothOutput></bluetoothOutput></SyncStatus>
 ```
 
 | Attribute | Meaning |
@@ -87,8 +87,8 @@ On a two-zone CI S2, both zones report the same chassis NIC, but the secondary a
 
 | Zone | Endpoint | `mac` as reported |
 | --- | --- | --- |
-| One | `:11000` | `90:56:82:0A:00:02` |
-| Two | `:11010` | `90:56:82:0A:00:02:11010` |
+| One | `:11000` | `90:56:82:00:00:02` |
+| Two | `:11010` | `90:56:82:00:00:02:11010` |
 
 The MAC alone is therefore ambiguous across zones. Identity is derived as `MAC:port` (`api/identity.ts`), using the zone's own control port, which is stable across firmware updates and DHCP lease changes alike.
 
@@ -130,9 +130,9 @@ The role comes from the last `/SyncStatus`, so ungrouping takes effect on the ne
 Recorded from two zones of one CI S2 while grouped, on firmware 4.16.6. The leader lists one `<slave>` per follower and gains a display-only `group` attribute:
 
 ```xml
-<SyncStatus etag="101" id="192.168.4.14:11000" volume="60"
-            name="Zone Three" group="Zone Three+Zone Four" mac="90:56:82:0A:00:05">
-  <slave id="192.168.4.14" port="11010" name="Zone Four" model="CI-S2" icon="…"></slave>
+<SyncStatus etag="101" id="192.168.1.14:11000" volume="60"
+            name="Zone Three" group="Zone Three+Zone Four" mac="90:56:82:00:00:05">
+  <slave id="192.168.1.14" port="11010" name="Zone Four" model="CI-S2" icon="…"></slave>
   <pairWithSub></pairWithSub>
 </SyncStatus>
 ```
@@ -140,9 +140,9 @@ Recorded from two zones of one CI S2 while grouped, on firmware 4.16.6. The lead
 The follower names its leader, with the port as an attribute instead of in the text:
 
 ```xml
-<SyncStatus etag="108" id="192.168.4.14:11010" volume="60"
-            name="Zone Four" mac="90:56:82:0A:00:05:11010">
-  <master port="11000">192.168.4.14</master>
+<SyncStatus etag="108" id="192.168.1.14:11010" volume="60"
+            name="Zone Four" mac="90:56:82:00:00:05:11010">
+  <master port="11000">192.168.1.14</master>
 </SyncStatus>
 ```
 
@@ -175,7 +175,7 @@ This is also why the plugin has no maximum-volume setting of its own. Level 100 
 Restarts a player. It is the only write in the whole API that uses POST, the only one that answers HTML instead of XML, and the only one addressed without a BluOS port. That is why `api/http.ts` carries a second method for it alone, and why `BluOSClient.reboot` takes a host instead of an endpoint.
 
 ```
-POST http://192.168.4.14/reboot
+POST http://192.168.1.14/reboot
 Content-Type: application/x-www-form-urlencoded
 
 noheader=0&yes=1
@@ -230,7 +230,7 @@ The uptime reset is what makes this a hardware reboot and not a service restart.
 [`scripts/reboot.js`](../scripts/reboot.js) sends one candidate per run and uses uptime as the arbiter, because a 200 proves nothing on its own: a request that answers cleanly while uptime keeps counting up has done nothing.
 
 ```bash
-node scripts/reboot.js --host 192.168.4.14:11010 --variant hard-noport --watch 11000,11010 --confirm
+node scripts/reboot.js --host 192.168.1.14:11010 --variant hard-noport --watch 11000,11010 --confirm
 ```
 
 Two things the script has to get right. Each one produces a confident wrong answer if you get it wrong.
@@ -265,10 +265,10 @@ A zone is usable once its `SRV` record (for the port) and a **local** IPv4 addre
 
 ## What this plugin does not use yet
 
-`/Status`, `/Play`, `/Pause`, `/Skip`, `/Back`, `/Presets`, `/Browse`, `/AddSlave` and `/RemoveSlave` are unused today. `/diagnostics` is read by `scripts/reboot.js` but not by the plugin. Grouping and transport are on the [roadmap](README-DETAILED.md#roadmap). Browsing, queue editing and artwork are not planned: HomeKit cannot render them, and a second controller with its own idea of that state is worse than none. See the [scope note](README-DETAILED.md#scope).
+`/Status`, `/Play`, `/Pause`, `/Skip`, `/Back`, `/Presets`, `/Browse`, `/AddSlave` and `/RemoveSlave` are unused today. `/diagnostics` is read by `scripts/reboot.js` but not by the plugin. Grouping is read and respected today; forming and breaking groups (`/AddSlave`, `/RemoveSlave`) and transport are on the [roadmap](README-DETAILED.md#roadmap). Browsing, queue editing and artwork are not planned: HomeKit cannot render them, and a second controller with its own idea of that state is worse than none. See the [scope note](README-DETAILED.md#scope).
 
 ## Sources
 
 - BluOS Custom Integration API v1.7 (§1 ports, §2 polling and rate rules, §2.2 fixed volume, §3.1/3.4/3.5 `/Volume`, appendix §13.1 LSDP classes)
-- Measurements against NAD C658, NAD CI S2 (both zones), Bluesound P430 and a battery-equipped portable, all on firmware 4.16.6
+- Measurements against NAD C658, NAD CI S2 (both zones), Bluesound P430 and a battery-equipped portable on firmware 4.16.6, and reboot on a CI S2 at 4.16.22
 - Recorded responses: [`tests/fixtures`](../tests/fixtures)

@@ -9,6 +9,7 @@
 
 export * from './context'
 export * from './errors'
+export * from './probe-target'
 export * from './reboot-grace'
 export * from './serial'
 export * from './timing'

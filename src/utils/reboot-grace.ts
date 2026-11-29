@@ -17,6 +17,8 @@
  * Recovery is a successful poll after we have already seen the expected silence.
  */
 
+import { monotonicNow } from './timing'
+
 /** Hosts we have just asked to reboot, and when that expectation expires. */
 export class RebootGrace {
   private readonly expiresAt = new Map<string, number>()
@@ -25,7 +27,7 @@ export class RebootGrace {
 
   constructor(
     private readonly graceMs: number,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = monotonicNow,
   ) {}
 
   /** Start (or refresh) the quiet window for this address. */

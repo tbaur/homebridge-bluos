@@ -122,9 +122,36 @@
     }
   }
 
+  /** Prefix of the identity the server generates for a player with no MAC. */
+  const GENERATED_ID_PREFIX = 'gen-'
+
+  /**
+   * The known player that a discovered one is, if any.
+   *
+   * Matched by id, except for a player that reports no MAC. The server has no
+   * stable identity to give one of those, so it mints a fresh generated id on
+   * every discovery. Such a player is matched by address instead and keeps the
+   * id it was first given: a new id would detach its HomeKit accessories, and
+   * would list the same zone twice.
+   */
+  function findKnown(found) {
+    const byIdentity = players.get(found.id)
+    if (byIdentity !== undefined || found.derivedIdentity !== true) {
+      return byIdentity
+    }
+    for (const player of players.values()) {
+      if (player.id.startsWith(GENERATED_ID_PREFIX)
+        && player.host === found.host
+        && player.port === found.port) {
+        return player
+      }
+    }
+    return undefined
+  }
+
   function mergeDiscovered(found) {
     for (const player of found) {
-      const existing = players.get(player.id)
+      const existing = findKnown(player)
       if (existing !== undefined) {
         // Discovery is authoritative about where a player is and what it is,
         // never about what the user chose to expose.
@@ -278,9 +305,13 @@
     player.presets.forEach((preset, index) => {
       const row = el('div', { class: 'bluos-preset-row' })
 
+      // Capped like every other name: the plugin skips a longer one at launch,
+      // which would remove a preset the user can still see here.
       const name = el('input', {
         type: 'text',
         class: 'form-control form-control-sm',
+        maxlength: '64',
+        'aria-label': 'Preset name',
         placeholder: 'Preset name, e.g. Bedtime Volume',
       })
       name.value = preset.name
@@ -290,7 +321,11 @@
       })
 
       const volume = el('input', {
-        type: 'number', min: '0', max: '100', class: 'form-control form-control-sm',
+        type: 'number',
+        min: '0',
+        max: '100',
+        class: 'form-control form-control-sm',
+        'aria-label': 'Preset volume',
       })
       volume.value = String(preset.volume)
       volume.addEventListener('input', () => {
@@ -345,7 +380,12 @@
     })
 
     const title = el('div', { class: 'bluos-card-title' })
-    const nameInput = el('input', { type: 'text', class: 'form-control form-control-sm', maxlength: '64' })
+    const nameInput = el('input', {
+      type: 'text',
+      class: 'form-control form-control-sm',
+      maxlength: '64',
+      'aria-label': 'Player name',
+    })
     nameInput.value = player.name
     nameInput.addEventListener('input', () => {
       player.name = nameInput.value
@@ -466,11 +506,14 @@
     try {
       const response = await homebridge.request('/discover', { timeoutSec })
       const found = Array.isArray(response && response.players) ? response.players : []
-      // Anything previously discovered but missing now is flagged rather than
+      // Anything already on the page but missing now is flagged rather than
       // removed: a player that is merely switched off should not disappear from a
-      // configuration the user already built.
+      // configuration the user already built. That includes a configured player
+      // that has not been seen yet this session, which is the one most worth
+      // flagging.
+      const answered = new Set(found.map(findKnown).filter((player) => player !== undefined))
       for (const player of players.values()) {
-        if (player.online === true && !found.some((entry) => entry.id === player.id)) {
+        if (!answered.has(player)) {
           player.online = false
         }
       }
@@ -509,7 +552,7 @@
       const found = Array.isArray(response && response.players) ? response.players : []
       mergeDiscovered(found)
       for (const entry of found) {
-        const player = players.get(entry.id)
+        const player = findKnown(entry)
         if (player !== undefined) {
           player.selected = true
         }

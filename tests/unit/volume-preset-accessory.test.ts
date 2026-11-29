@@ -18,7 +18,7 @@ describe('VolumePresetAccessory', () => {
     await test.service('Switch').getCharacteristic('On').write(true)
 
     expect(test.client.setVolume)
-      .toHaveBeenCalledWith({ host: '192.168.4.11', port: 11_000 }, 30, { tellSlaves: false })
+      .toHaveBeenCalledWith({ host: '192.168.1.11', port: 11_000 }, 30, { tellSlaves: false })
     expect(test.log.calls.some((line) => line === 'info Bedtime Volume: SET 30')).toBe(true)
   })
 
@@ -152,6 +152,8 @@ describe('VolumePresetAccessory', () => {
     new VolumePresetAccessory(test)
 
     await expect(test.service('Switch').getCharacteristic('On').write(true))
-      .rejects.toThrow(/no longer configured/)
+      .rejects.toThrow(/HapStatusError:-70402/)
+    expect(test.log.calls.some((line) => line.startsWith('warn')
+      && line.includes('no longer configured'))).toBe(true)
   })
 })

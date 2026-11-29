@@ -25,11 +25,8 @@ import type { PlatformAccessory, Service } from 'homebridge';
 import type { WriteScope } from '../api/client';
 import type { AccessoryContext, PlayerObservation, RefreshReason, RefreshableAccessory } from '../types';
 import type { AccessoryHost } from './host';
-/** A concrete HAP service class, such as `Service.Fanv2`. */
-export type ServiceConstructor = {
-    UUID: string;
-    new (displayName?: string, subtype?: string): Service;
-};
+import { type ServiceConstructor } from './services';
+export type { ServiceConstructor } from './services';
 /** Everything an accessory needs to attach itself to a restored accessory. */
 export interface AccessoryInit {
     host: AccessoryHost;
@@ -46,9 +43,18 @@ export declare abstract class BaseAccessory implements RefreshableAccessory {
     /** True while the player is not answering. */
     private offline;
     /** Throttles repeated warnings about the same persistent failure. */
+    /** On the monotonic clock. Minus infinity means never warned. */
     private lastWarningAt;
     /** Ensures a one-time explanation is logged only once. */
     private readonly warnedOnce;
+    /**
+     * Write failures already logged.
+     *
+     * Two HomeKit writes can share one piece of work: a slider leaving zero sends
+     * `Active` and a level, and both wait on the same coalesced write. They see the
+     * same rejection, and it is one failure, so it gets one warning.
+     */
+    private readonly reportedFailures;
     constructor(init: AccessoryInit);
     get deviceId(): string;
     get displayName(): string;
@@ -101,8 +107,16 @@ export declare abstract class BaseAccessory implements RefreshableAccessory {
      * Slow work is not cancelled when the budget runs out, only stopped being
      * waited on: the player will still apply the change, and the resulting state
      * reaches HomeKit through the poll that our own write triggers.
+     *
+     * A failure inside the budget is reported to HomeKit as
+     * `SERVICE_COMMUNICATION_FAILURE`, never as the error itself. HAP-NodeJS treats
+     * any other thrown value as a crash in the plugin, and Homebridge logs it at
+     * error level as "This plugin threw an error", which is the wrong message for
+     * a player that is switched off. The cause goes to the log here instead.
      */
     protected completeWithinBudget(label: string, work: () => Promise<void>): Promise<void>;
+    /** Warn about a failed write, once per failure however many writes shared it. */
+    private reportWriteFailure;
     /**
      * The service this accessory's state lives on, created if necessary.
      *

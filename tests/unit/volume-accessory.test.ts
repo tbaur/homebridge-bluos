@@ -16,12 +16,35 @@ import { SLIDER_COALESCE_MS } from '../../src/settings'
 import type { AccessoryContext } from '../../src/types'
 import { harness, observation, SERVICE_COMMUNICATION_FAILURE } from '../helpers/hap'
 
-/** Long enough for the coalescing window to close. */
-const afterCoalescing = async (): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, SLIDER_COALESCE_MS + 40))
+/**
+ * Run a HomeKit write to completion on the fake clock.
+ *
+ * A write waits out the coalescing window before anything is sent, so the
+ * clock is moved past it. The outcome is captured before the clock moves, so a
+ * rejection is never briefly unhandled.
+ */
+async function written<T>(write: Promise<T>): Promise<T> {
+  const outcome = write.then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  )
+  await jest.advanceTimersByTimeAsync(SLIDER_COALESCE_MS + 40)
+  const result = await outcome
+  if (!result.ok) {
+    throw result.error
+  }
+  return result.value
 }
 
 describe('VolumeAccessory', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
   it('exposes a Fanv2 by default, which Siri light commands do not sweep up', () => {
     const test = harness()
 
@@ -129,14 +152,13 @@ describe('VolumeAccessory', () => {
       new VolumeAccessory(test)
       const service = test.service('Fanv2')
 
-      await Promise.all([
+      await written(Promise.all([
         service.getCharacteristic('Active').write(1),
         service.getCharacteristic('RotationSpeed').write(75),
-      ])
-      await afterCoalescing()
+      ]))
 
       expect(test.client.setVolume).toHaveBeenCalledTimes(1)
-      expect(test.client.setVolume).toHaveBeenCalledWith({ host: '192.168.4.11', port: 11_000 }, 75, { tellSlaves: false })
+      expect(test.client.setVolume).toHaveBeenCalledWith({ host: '192.168.1.11', port: 11_000 }, 75, { tellSlaves: false })
       expect(test.log.calls.some((line) => line === 'info Zone One: SET 75')).toBe(true)
     })
 
@@ -145,8 +167,7 @@ describe('VolumeAccessory', () => {
       const test = harness()
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('Active').write(0)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('Active').write(0))
 
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 0, { tellSlaves: false })
       expect(test.client.setMute).not.toHaveBeenCalled()
@@ -159,8 +180,7 @@ describe('VolumeAccessory', () => {
       })
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('Active').write(1)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('Active').write(1))
 
       // muteVolume beats the persisted fallback: the player is authoritative.
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 55, { tellSlaves: false })
@@ -173,8 +193,7 @@ describe('VolumeAccessory', () => {
       })
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('Active').write(1)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('Active').write(1))
 
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 20, { tellSlaves: false })
     })
@@ -183,8 +202,7 @@ describe('VolumeAccessory', () => {
       const test = harness({ observation: observation({ muted: true, volume: 0 }) })
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(40)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(40))
 
       expect(test.client.setMute).toHaveBeenCalledWith(expect.anything(), false, { tellSlaves: false })
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 40, { tellSlaves: false })
@@ -196,8 +214,7 @@ describe('VolumeAccessory', () => {
       const test = harness({ observation: observation({ syncRole: 'primary' }) })
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(40)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(40))
 
       expect(test.client.setVolume)
         .toHaveBeenCalledWith(expect.anything(), 40, { tellSlaves: true })
@@ -208,8 +225,7 @@ describe('VolumeAccessory', () => {
       const test = harness({ observation: observation({ syncRole: 'secondary' }) })
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(40)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(40))
 
       expect(test.client.setVolume)
         .toHaveBeenCalledWith(expect.anything(), 40, { tellSlaves: false })
@@ -220,8 +236,7 @@ describe('VolumeAccessory', () => {
       new VolumeAccessory(test)
 
       test.setObservation(observation({ syncRole: 'standalone' }))
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(40)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(40))
 
       expect(test.client.setVolume)
         .toHaveBeenCalledWith(expect.anything(), 40, { tellSlaves: false })
@@ -233,8 +248,7 @@ describe('VolumeAccessory', () => {
       })
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(40)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(40))
 
       expect(test.client.setMute)
         .toHaveBeenCalledWith(expect.anything(), false, { tellSlaves: true })
@@ -244,8 +258,7 @@ describe('VolumeAccessory', () => {
       const test = harness({ observation: observation({ muted: true, volume: 0 }) })
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(0)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(0))
 
       expect(test.client.setMute).not.toHaveBeenCalled()
     })
@@ -255,10 +268,8 @@ describe('VolumeAccessory', () => {
       new VolumeAccessory(test)
       const speed = test.service('Fanv2').getCharacteristic('RotationSpeed')
 
-      await speed.write(90)
-      await afterCoalescing()
-      await speed.write(95)
-      await afterCoalescing()
+      await written(speed.write(90))
+      await written(speed.write(95))
 
       expect(test.adopted.map((result) => result.level)).toEqual([65, 65])
       const clampWarnings = test.log.calls.filter((line) => line.startsWith('warn')
@@ -270,8 +281,7 @@ describe('VolumeAccessory', () => {
       const test = harness()
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(140)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(140))
 
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 100, { tellSlaves: false })
     })
@@ -280,8 +290,7 @@ describe('VolumeAccessory', () => {
       const test = harness()
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(42.6)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(42.6))
 
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 43, { tellSlaves: false })
     })
@@ -290,8 +299,7 @@ describe('VolumeAccessory', () => {
       const test = harness()
       new VolumeAccessory(test)
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write('loud')
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write('loud'))
 
       expect(test.client.setVolume).not.toHaveBeenCalled()
     })
@@ -301,26 +309,45 @@ describe('VolumeAccessory', () => {
       test.client.setVolume.mockRejectedValue(new Error('ECONNRESET'))
       new VolumeAccessory(test)
 
-      await expect(test.service('Fanv2').getCharacteristic('RotationSpeed').write(30))
-        .rejects.toThrow('ECONNRESET')
-      expect(test.log.calls.some((line) => line.startsWith('warn') && line.includes('failed')))
+      await expect(written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(30)))
+        .rejects.toThrow(/HapStatusError:-70402/)
+      expect(test.log.calls.some((line) => line.startsWith('warn') && line.includes('ECONNRESET')))
         .toBe(true)
+    })
+
+    it('warns once when the two writes of one slider move share a failure', async () => {
+      // Leaving zero sends Active and a level, and both wait on one coalesced
+      // write. That is one failure, so it should read as one in the log.
+      const test = harness()
+      test.client.setVolume.mockRejectedValue(new Error('ECONNRESET'))
+      new VolumeAccessory(test)
+      const fan = test.service('Fanv2')
+
+      const results = await written(Promise.allSettled([
+        fan.getCharacteristic('Active').write(1),
+        fan.getCharacteristic('RotationSpeed').write(30),
+      ]))
+
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+      expect(test.log.calls.filter((line) => line.startsWith('warn')
+        && line.includes('ECONNRESET'))).toHaveLength(1)
     })
 
     it('fails the write when the player is no longer configured', async () => {
       const test = harness({ endpoint: undefined })
       new VolumeAccessory(test)
 
-      await expect(test.service('Fanv2').getCharacteristic('RotationSpeed').write(30))
-        .rejects.toThrow(/no longer configured/)
+      await expect(written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(30)))
+        .rejects.toThrow(/HapStatusError:-70402/)
+      expect(test.log.calls.some((line) => line.startsWith('warn')
+        && line.includes('no longer configured'))).toBe(true)
     })
 
     it('drives the Lightbulb variant with booleans', async () => {
       const test = harness({ context: { sliderService: 'lightbulb', lastNonZeroVolume: 33 } })
       new VolumeAccessory(test)
 
-      await test.service('Lightbulb').getCharacteristic('On').write(true)
-      await afterCoalescing()
+      await written(test.service('Lightbulb').getCharacteristic('On').write(true))
 
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 33, { tellSlaves: false })
     })
@@ -374,8 +401,7 @@ describe('VolumeAccessory', () => {
       })
       new VolumeAccessory(after)
 
-      await after.service('Fanv2').getCharacteristic('Active').write(1)
-      await afterCoalescing()
+      await written(after.service('Fanv2').getCharacteristic('Active').write(1))
 
       // The user's own last level, rather than DEFAULT_RESTORE_VOLUME.
       expect(after.client.setVolume)
@@ -448,8 +474,7 @@ describe('VolumeAccessory', () => {
       const accessory = new VolumeAccessory(test)
       accessory.applyObservation(observation({ fixedVolume: true, volume: undefined }), 'startup')
 
-      await test.service('Fanv2').getCharacteristic('RotationSpeed').write(50)
-      await afterCoalescing()
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(50))
 
       expect(test.client.setVolume).not.toHaveBeenCalled()
     })

@@ -12,7 +12,7 @@
 
 import type { BluOSClient, Endpoint } from '../../src/api/client'
 import { DevicePoller } from '../../src/poller'
-import { POLL_BACKOFF_BASE_MS, POLL_BACKOFF_MAX_MS } from '../../src/settings'
+import { PLAIN_POLL_INTERVAL_MS, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_MAX_MS } from '../../src/settings'
 import type { PlayerObservation, RefreshReason } from '../../src/types'
 import { raceTimeout, TIMED_OUT } from '../../src/utils/timing'
 import { fakeLogger, observation } from '../helpers/hap'
@@ -112,9 +112,9 @@ function setup(
   const poller = new DevicePoller({
     log,
     client,
-    deviceId: '90:56:82:0A:00:02:11000',
+    deviceId: '90:56:82:00:00:02:11000',
     displayName: 'Zone One',
-    endpoint: { host: '192.168.4.11', port: 11_000 },
+    endpoint: { host: '192.168.1.11', port: 11_000 },
     onObservation: (next2, reason) => {
       observations.push({ observation: next2, reason })
     },
@@ -158,7 +158,7 @@ describe('DevicePoller', () => {
     await flush()
     await test.stop()
 
-    expect(test.reads).toEqual([{ host: '192.168.4.11', port: 11_000 }])
+    expect(test.reads).toEqual([{ host: '192.168.1.11', port: 11_000 }])
     expect(test.polls[0]).toMatchObject({ etag: '95' })
   })
 
@@ -374,15 +374,15 @@ describe('DevicePoller', () => {
       const test = setup([async () => {
         throw new Error('EHOSTUNREACH')
       }], { repeatLast: true })
-      test.resolveEndpoint.mockResolvedValue({ host: '192.168.4.99', port: 11_000 })
+      test.resolveEndpoint.mockResolvedValue({ host: '192.168.1.99', port: 11_000 })
 
       test.poller.start()
       await throughBackoffs()
       await test.stop()
 
-      expect(test.resolveEndpoint).toHaveBeenCalledWith('90:56:82:0A:00:02:11000')
-      expect(test.poller.endpoint).toEqual({ host: '192.168.4.99', port: 11_000 })
-      expect(test.endpointChanges).toEqual([{ host: '192.168.4.99', port: 11_000 }])
+      expect(test.resolveEndpoint).toHaveBeenCalledWith('90:56:82:00:00:02:11000')
+      expect(test.poller.endpoint).toEqual({ host: '192.168.1.99', port: 11_000 })
+      expect(test.endpointChanges).toEqual([{ host: '192.168.1.99', port: 11_000 }])
     })
 
     it('only looks for an address once per interval, so an absent player is not a sweep', async () => {
@@ -432,13 +432,13 @@ describe('DevicePoller', () => {
       const test = setup([async () => {
         throw new Error('EHOSTUNREACH')
       }], { repeatLast: true })
-      test.resolveEndpoint.mockResolvedValue({ host: '192.168.4.99', port: 11_000 })
+      test.resolveEndpoint.mockResolvedValue({ host: '192.168.1.99', port: 11_000 })
 
       test.poller.start()
       // Long enough for three failures and their backoffs, so the move happens,
       // but far short of the ceiling the backoff would otherwise have reached.
       await jest.advanceTimersByTimeAsync(15_000)
-      const beforeMove = test.reads.filter((endpoint) => endpoint.host === '192.168.4.99').length
+      const beforeMove = test.reads.filter((endpoint) => endpoint.host === '192.168.1.99').length
       await test.stop()
 
       // Waiting out a delay of up to a minute after learning the new address would
@@ -463,6 +463,43 @@ describe('DevicePoller', () => {
     })
   })
 
+  describe('a player that sends no etag', () => {
+    // Without an etag there is nothing to long-poll with. The API allows a
+    // client that is not long-polling one request every 30 seconds.
+    beforeEach(() => {
+      jest.useFakeTimers()
+    })
+
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    it('reads it every 30 seconds rather than once a second', async () => {
+      const test = setup([async () => observation({ etag: undefined })], { repeatLast: true })
+
+      test.poller.start()
+      await jest.advanceTimersByTimeAsync(PLAIN_POLL_INTERVAL_MS - 1)
+      expect(test.reads).toHaveLength(1)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(test.reads).toHaveLength(2)
+      await test.stop()
+
+      expect(test.polls).toEqual([])
+    })
+
+    it('still reads straight after a write', async () => {
+      const test = setup([async () => observation({ etag: undefined })], { repeatLast: true })
+
+      test.poller.start()
+      await jest.advanceTimersByTimeAsync(0)
+      test.poller.adoptWriteResult({ level: 30, fixedVolume: false, muted: false })
+      await jest.advanceTimersByTimeAsync(0)
+      await test.stop()
+
+      expect(test.reads).toHaveLength(2)
+    })
+  })
+
   describe('refreshNow', () => {
     it('drops a held long-poll and starts a plain read', async () => {
       const test = setup([async () => observation({ etag: '95', volume: 60 })])
@@ -483,7 +520,7 @@ describe('DevicePoller', () => {
     it('ignores a move to the same address', async () => {
       const test = setup([async () => observation()])
 
-      test.poller.setEndpoint({ host: '192.168.4.11', port: 11_000 })
+      test.poller.setEndpoint({ host: '192.168.1.11', port: 11_000 })
 
       expect(test.endpointChanges).toEqual([])
     })
@@ -496,12 +533,12 @@ describe('DevicePoller', () => {
       test.poller.start()
       await flush()
 
-      test.poller.setEndpoint({ host: '192.168.4.50', port: 11_010 })
+      test.poller.setEndpoint({ host: '192.168.1.50', port: 11_010 })
       await flush()
       await test.stop()
 
-      expect(test.log.calls.some((line) => line.includes('moved to 192.168.4.50:11010'))).toBe(true)
-      expect(test.reads.some((endpoint) => endpoint.host === '192.168.4.50')).toBe(true)
+      expect(test.log.calls.some((line) => line.includes('moved to 192.168.1.50:11010'))).toBe(true)
+      expect(test.reads.some((endpoint) => endpoint.host === '192.168.1.50')).toBe(true)
     })
   })
 
@@ -562,7 +599,7 @@ describe('DevicePoller', () => {
       // platform cancels discovery before awaiting the pollers, which is what makes
       // this resolve; the poller's own part is to not re-point itself afterwards.
       const stopping = test.stop()
-      lookup.resolve({ host: '192.168.4.99', port: 11_000 })
+      lookup.resolve({ host: '192.168.1.99', port: 11_000 })
       await jest.advanceTimersByTimeAsync(0)
       await expect(stopping).resolves.toBeUndefined()
     } finally {

@@ -38,32 +38,16 @@
  * because the alternative is finding out by silencing one.
  */
 
-import type { CharacteristicValue, Service } from 'homebridge'
-
-import { MOMENTARY_RESET_MS } from '../settings'
-import type { PlayerObservation, RefreshReason } from '../types'
 import { forLog } from '../utils'
-import { BaseAccessory, type AccessoryInit } from './base-accessory'
+import type { AccessoryInit } from './base-accessory'
+import { RebootSwitch } from './reboot-switch'
 
 /** A restart button for one player. */
-export class RebootAccessory extends BaseAccessory {
-  private readonly service: Service
-
-  private resetTimer: ReturnType<typeof setTimeout> | undefined
-
-  /** True from a press until the tile springs back. @see writeOn */
-  private rebooting = false
+export class RebootAccessory extends RebootSwitch {
+  protected readonly pressLabel = 'reboot'
 
   constructor(init: AccessoryInit) {
     super(init)
-    const { Characteristic: Char, Service: HapService } = this.host.hap
-    this.service = this.requireService(HapService.Switch)
-    this.service.setCharacteristic(Char.Name, this.displayName)
-    this.service
-      .getCharacteristic(Char.On)
-      .onGet(() => this.rebooting)
-      .onSet(async (value) => this.writeOn(value))
-
     const shared = this.host.playersSharingAddress(this.deviceId)
     if (shared.length > 0) {
       this.host.log.warn(
@@ -73,34 +57,8 @@ export class RebootAccessory extends BaseAccessory {
     }
   }
 
-  private async writeOn(value: CharacteristicValue): Promise<void> {
-    if (value !== true) {
-      return
-    }
-    if (this.rebooting) {
-      // A press that arrives while one is still being sent is a duplicate, not a
-      // second instruction: the box can only be restarted once.
-      this.host.log.info(
-        `${forLog(this.displayName)}: a restart is already under way; ignoring this press`,
-      )
-      return
-    }
-    this.rebooting = true
-    await this.completeWithinBudget('reboot', async () => {
-      try {
-        await this.sendReboot()
-      } finally {
-        // Inside the work rather than around the budget, so the tile springs back
-        // when the reboot is actually done instead of when HomeKit stopped
-        // waiting for it. A failed reboot resets too: a tile left on would
-        // suggest something is still happening.
-        this.scheduleReset()
-      }
-    })
-  }
-
   /** Send the reboot, unless this box is already on its way down. */
-  private async sendReboot(): Promise<void> {
+  protected async press(): Promise<void> {
     const endpoint = this.host.endpointFor(this.deviceId)
     if (endpoint === undefined) {
       throw new Error('player is no longer configured')
@@ -125,49 +83,5 @@ export class RebootAccessory extends BaseAccessory {
       result.acknowledged ? 'REBOOT' : 'REBOOT (sent; the player stopped answering, as expected)',
       { tellSlaves: false },
     )
-  }
-
-  /**
-   * Spring the tile back to off, the way a real button returns.
-   *
-   * Clearing {@link rebooting} here rather than when the work finishes keeps the
-   * reported value and the pushed value in step: HomeKit is told off at the same
-   * moment a read would start answering off.
-   */
-  private scheduleReset(): void {
-    if (this.resetTimer !== undefined) {
-      clearTimeout(this.resetTimer)
-    }
-    this.resetTimer = setTimeout(() => {
-      this.resetTimer = undefined
-      this.rebooting = false
-      this.service.updateCharacteristic(this.host.hap.Characteristic.On, false)
-    }, MOMENTARY_RESET_MS)
-    // Nothing is waiting on this, so it must not hold Homebridge open at shutdown.
-    this.resetTimer.unref?.()
-  }
-
-  /**
-   * Nothing to apply.
-   *
-   * A button has no reading to refresh. Declared rather than inherited because
-   * the base class requires it, and an empty body with a reason is clearer than
-   * a subclass that quietly does nothing.
-   */
-  protected override updateFromObservation(
-    _observation: PlayerObservation,
-    _reason: RefreshReason,
-  ): void {
-    // Intentionally empty. See the note above.
-  }
-
-  /**
-   * Stay available even when the player is not answering.
-   *
-   * See the file header: this is the one accessory that must remain pressable
-   * while its player is unreachable, because that is when it is needed.
-   */
-  protected override markUnavailable(): void {
-    // Intentionally empty. See the note above.
   }
 }

@@ -29,21 +29,26 @@ A checklist of what is built. The plugin aims to cover everything about a BluOS 
 - ✅ The player's own clamped answer is adopted, not the requested value
 - ✅ HomeKit writes that reach the player are logged as `Name: SET n` / `ON` / `OFF`, with `(group)` when the zone is leading
 - ✅ Writes answer inside HomeKit's write window and finish slower work in the background
+- ✅ A write that fails shows as No Response in HomeKit, with the cause in the log once, rather than as an error Homebridge blames on the plugin
 - ✅ The pair of writes HomeKit sends when a slider leaves zero is coalesced into one command
 - ✅ Set/poll race protection with a generation counter, so a slider never springs back
 - ✅ A deliberately cancelled poll is not counted as a failure
 - ✅ Exponential backoff to a one-minute ceiling for an unreachable player; a lone failure logs at debug, the warning waits for the third missed poll that turns the tile to No Response, repeats hourly at most, and is answered by a recovery line
 - ✅ Automatic address re-resolution after repeated failures, rate-limited, so a DHCP lease change needs no user action
+- ✅ One shared network sweep a minute however many players are silent, checking the wanted players first and stopping once they have answered
 - ✅ New addresses persisted into the accessory cache so they survive a restart
+- ✅ Accessory state written to the Homebridge cache at most every 30 seconds and at shutdown, not on every volume step, because every write rewrites the whole cache file
 - ✅ Accessory identity is `MAC:port:kind` (plus the preset level), never the address, so an IP change keeps your accessories
 - ✅ Cached accessories adopted by identity, never replaced, so rooms, scenes and automations survive
 - ✅ Renaming a player applied in place
 - ✅ Reports HomeKit "No Response" until real state has been observed, and again once the player stops answering
 - ✅ An unusable configuration disables the platform and keeps every accessory registered. Nothing is deleted
-- ✅ Per-device validation: one bad entry is skipped with a warning instead of stopping the rest
+- ✅ Per-device validation: one bad entry is skipped with a warning instead of stopping the rest, and its accessories are kept, shown as No Response, until the entry is fixed
+- ✅ The settings form rejects the host values the plugin would reject, such as `192.168.01.11`, so a saved config does not skip a player at launch
 - ✅ Size-, depth-, element- and attribute-capped XML parsing, sanitised log output, and a length cap on any identity a player reports for itself
 - ✅ Bounded discovery: the records kept from a browse, the candidates verified from it and the verifications in flight are all capped. Public IPv4 and loopback advertisements are not verified
-- ✅ Clean shutdown: poll loops, backoff delays and mDNS browses are cancelled, not left to run out
+- ✅ Clean shutdown: poll loops, backoff delays, mDNS browses and the discovery checks in flight are cancelled, not left to run out, and pending accessory state is written
+- ✅ A player that sends no long-poll etag is read at most every 30 seconds, as the API requires of a client that is not long-polling
 - ✅ A cached accessory that the plugin cannot drive reports No Response and says what to do about it. It never shows a stale value forever
 - ✅ Custom Homebridge UI settings page, plus a plain `config.schema.json` form
 - ✅ Homebridge v2.0+ support

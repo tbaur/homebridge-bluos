@@ -46,16 +46,22 @@ import {
 } from './devices'
 import { DevicePoller } from './poller'
 import {
+  CONTEXT_PERSIST_DELAY_MS,
   DEFAULT_BLUOS_PORT,
+  DEFAULT_BRAND,
+  DEFAULT_MODEL,
+  HAP_SERVICE_COMMUNICATION_FAILURE,
   PLATFORM_DEVICE_ID,
   PLATFORM_NAME,
   PLUGIN_NAME,
   REBOOT_GRACE_MS,
+  REDISCOVERY_MIN_INTERVAL_MS,
   UUID_PREFIX,
   readPluginVersion,
 } from './settings'
 import type {
   AccessoryContext,
+  DiscoveredPlayer,
   PlayerObservation,
   RefreshReason,
   ResolvedAccessory,
@@ -67,6 +73,7 @@ import {
   describeErrorStack,
   ensureAccessorySerialNumber,
   forLog,
+  monotonicNow,
   newAccessorySerialNumber,
   RebootGrace,
   resolveAccessories,
@@ -122,6 +129,24 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
 
   /** Addresses we have just asked to reboot, while silence from them is expected. */
   private readonly rebootGrace = new RebootGrace(REBOOT_GRACE_MS)
+
+  /**
+   * The most recent network sweep, shared by every player looking for its address.
+   *
+   * Without it each silent player ran its own browse and checked every zone on
+   * the network, every minute, for as long as it stayed silent.
+   */
+  private latestSweep: { startedAt: number; players: Promise<readonly DiscoveredPlayer[]> }
+    | undefined
+
+  /** When each player last asked for its address. @see findPlayer */
+  private readonly lastAddressLookup = new Map<string, number>()
+
+  /** Accessories whose context changed since the cache was last written. */
+  private readonly unsavedContext = new Set<PlatformAccessory>()
+
+  /** Pending cache write. @see persistContext */
+  private persistTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(log: Logging, config: PlatformConfig, api: API) {
     this.log = log
@@ -182,22 +207,55 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
   }
 
   /**
-   * Write accessory context back to the Homebridge cache.
+   * Mark accessory context as changed, to be written to the Homebridge cache.
    *
-   * One accessory by default, because `updatePlatformAccessories` makes
-   * Homebridge serialise and rewrite the whole cache file: a front-panel volume
-   * knob produces a stream of observations, and writing every accessory's context
-   * for each of them is sustained disk churn on the SD card of a typical host.
+   * Deferred by {@link CONTEXT_PERSIST_DELAY_MS} and coalesced. Homebridge
+   * rewrites its whole cache file, synchronously, on every
+   * `updatePlatformAccessories` call however few accessories it names, so the
+   * saving comes from making fewer calls, not smaller ones. A front-panel knob
+   * turned through twenty steps becomes one write instead of twenty.
    */
   persistContext(accessory?: PlatformAccessory): void {
-    if (accessory !== undefined) {
-      this.api.updatePlatformAccessories([accessory])
+    const changed = accessory === undefined ? [...this.active.values()] : [accessory]
+    if (changed.length === 0) {
       return
     }
-    if (this.active.size === 0) {
+    for (const entry of changed) {
+      this.unsavedContext.add(entry)
+    }
+    if (this.shuttingDown) {
+      // Nothing will be around to fire a timer, so write now.
+      this.flushContext()
       return
     }
-    this.api.updatePlatformAccessories([...this.active.values()])
+    if (this.persistTimer === undefined) {
+      this.persistTimer = setTimeout(() => {
+        this.persistTimer = undefined
+        this.flushContext()
+      }, CONTEXT_PERSIST_DELAY_MS)
+      // Never what keeps Homebridge alive: shutdown writes anything pending.
+      this.persistTimer.unref?.()
+    }
+  }
+
+  /** Write every changed context to the cache in one call. */
+  private flushContext(): void {
+    if (this.persistTimer !== undefined) {
+      clearTimeout(this.persistTimer)
+      this.persistTimer = undefined
+    }
+    if (this.unsavedContext.size === 0) {
+      return
+    }
+    const accessories = [...this.unsavedContext]
+    this.unsavedContext.clear()
+    try {
+      this.api.updatePlatformAccessories(accessories)
+    } catch (error) {
+      // From a timer, so a throw here would be an uncaught exception. Losing a
+      // remembered level is a much smaller problem than that.
+      this.log.warn(`could not save accessory state to the cache: ${describeError(error)}`)
+    }
   }
 
   /**
@@ -241,7 +299,9 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
 
     try {
-      for (const player of await this.discovery.discover(this.discoveryTimeoutSec)) {
+      // Always a fresh, complete sweep: this switch reaches players that are not
+      // configured, so a sweep that stopped at the configured ones would miss them.
+      for (const player of await this.startSweep({ complete: true })) {
         // Skipped by identity rather than by address: a configured player is
         // usually called something else in the BluOS app, and matching on the
         // address alone would list the same player twice under both names.
@@ -305,6 +365,45 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     return this.rebootGrace.isExpected(host)
   }
 
+  /**
+   * Browse the network and check what answers, recording it for reuse.
+   *
+   * A sweep that is not `complete` stops once every configured player has
+   * answered. That is enough for any configured player looking up its address,
+   * which is the only use a recorded sweep is put to.
+   */
+  private startSweep(options: { complete: boolean }): Promise<readonly DiscoveredPlayer[]> {
+    const wanted = options.complete ? undefined : new Set(this.devices.map((device) => device.id))
+    const players = this.discovery.discover(
+      this.discoveryTimeoutSec,
+      wanted === undefined ? {} : { wanted },
+    )
+    this.latestSweep = { startedAt: monotonicNow(), players }
+    return players
+  }
+
+  /**
+   * Find a configured player's current address, sharing sweeps between players.
+   *
+   * A player is handed the latest sweep when it started after this player last
+   * asked, or within the last {@link REDISCOVERY_MIN_INTERVAL_MS} on a first ask,
+   * and joins it if it is still running. Otherwise it starts one, which the
+   * others then share. However many players are silent, the network sees about
+   * one sweep per interval, and no player is handed a sweep it has already seen.
+   */
+  private async findPlayer(deviceId: string): Promise<Endpoint | undefined> {
+    const now = monotonicNow()
+    const previous = this.lastAddressLookup.get(deviceId)
+    this.lastAddressLookup.set(deviceId, now)
+    const freshAfter = previous ?? now - REDISCOVERY_MIN_INTERVAL_MS
+    const latest = this.latestSweep
+    const players = latest !== undefined && latest.startedAt > freshAfter
+      ? await latest.players
+      : await this.startSweep({ complete: false })
+    const match = players.find((player) => player.id === deviceId)
+    return match === undefined ? undefined : { host: match.host, port: match.port }
+  }
+
   /** Current address of a player, preferring the poller when it has one. */
   private hostOf(deviceId: string): string | undefined {
     return this.endpointFor(deviceId)?.host
@@ -351,7 +450,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.log.warn(warning)
     }
 
-    this.syncAccessories(wanted)
+    this.syncAccessories(wanted, { keepUnmatched: result.rejectedDevices > 0 })
     this.startPollers()
     // Address correction runs alongside polling rather than before it: a player
     // that has not moved should not have startup delayed by a multicast sweep.
@@ -362,6 +461,9 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
 
   private async stop(): Promise<void> {
     this.shuttingDown = true
+    // First, and synchronously: Homebridge does not wait for this method, and
+    // it accepts a cache write from a shutdown listener.
+    this.flushContext()
     for (const timer of this.staggerTimers) {
       clearTimeout(timer)
     }
@@ -387,10 +489,21 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
    *
    * Creates what is missing, adopts what matches by identity, and unregisters
    * only what configuration no longer asks for.
+   *
+   * With `keepUnmatched`, nothing is unregistered. That is the case when a
+   * `devices[]` entry had to be skipped: its accessories are among the unmatched
+   * ones, and removing them would turn a typo into lost rooms, scenes and
+   * automations. They are kept and shown as No Response until every entry is
+   * usable again, and only then can a launch tell "removed" from "unreadable".
    */
-  private syncAccessories(wanted: readonly ResolvedAccessory[]): void {
+  private syncAccessories(
+    wanted: readonly ResolvedAccessory[],
+    options: { keepUnmatched: boolean },
+  ): void {
     const claimed = new Set<string>()
     const byId = new Map(this.devices.map((device) => [device.id, device]))
+    const created: PlatformAccessory[] = []
+    const adopted: PlatformAccessory[] = []
 
     for (const accessory of wanted) {
       const uuid = this.uuidFor(accessory)
@@ -404,21 +517,57 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
         continue
       }
       const existing = this.restored.get(uuid) ?? this.findByIdentity(accessory, claimed)
-      if (existing === undefined) {
-        this.createAccessory(uuid, accessory, device)
-        continue
+      // One at a time: registration is batched below, so an escaping throw here
+      // would keep every accessory built before it out of HomeKit too.
+      try {
+        if (existing === undefined) {
+          created.push(this.createAccessory(uuid, accessory, device))
+          continue
+        }
+        // Claimed before the attempt, so a cached accessory that fails to set up
+        // is kept as No Response rather than unregistered below.
+        claimed.add(existing.UUID)
+        adopted.push(this.adoptAccessory(existing, uuid, accessory, device))
+      } catch (error) {
+        this.log.warn(`could not set up ${forLog(accessory.name)}: ${describeError(error)}`)
+        this.log.debug(describeErrorStack(error))
+        if (existing !== undefined) {
+          this.markAccessoryUnavailable(existing)
+        }
       }
-      claimed.add(existing.UUID)
-      this.adoptAccessory(existing, uuid, accessory, device)
     }
 
-    for (const [uuid, accessory] of this.restored) {
-      if (claimed.has(uuid) || this.active.has(uuid)) {
-        continue
-      }
-      this.log.info(`removing ${forLog(accessory.displayName)}, no longer in the configuration`)
-      this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory])
+    // One call each rather than one per accessory: Homebridge rewrites its whole
+    // cache file on every call. See persistContext.
+    if (created.length > 0) {
+      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, created)
     }
+    if (adopted.length > 0) {
+      this.api.updatePlatformAccessories(adopted)
+    }
+
+    const unmatched = [...this.restored]
+      .filter(([uuid]) => !claimed.has(uuid) && !this.active.has(uuid))
+      .map(([, accessory]) => accessory)
+    if (unmatched.length === 0) {
+      return
+    }
+    if (options.keepUnmatched) {
+      this.log.warn(
+        `keeping ${unmatched.length} cached accessory(s) that the configuration does not `
+        + 'match, because a devices[] entry could not be used (see the warnings above). '
+        + 'They show as No Response until the configuration is fixed: '
+        + unmatched.map((accessory) => forLog(accessory.displayName)).join(', '),
+      )
+      for (const accessory of unmatched) {
+        this.markAccessoryUnavailable(accessory)
+      }
+      return
+    }
+    for (const accessory of unmatched) {
+      this.log.info(`removing ${forLog(accessory.displayName)}, no longer in the configuration`)
+    }
+    this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, unmatched)
   }
 
   private uuidFor(accessory: ResolvedAccessory): string {
@@ -448,11 +597,12 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     return undefined
   }
 
+  /** Build a new accessory. The caller registers it, batched with the others. */
   private createAccessory(
     uuid: string,
     accessory: ResolvedAccessory,
     device: ResolvedDevice | undefined,
-  ): void {
+  ): PlatformAccessory {
     this.log.info(`adding ${forLog(accessory.name)}`)
     const platformAccessory = new this.api.platformAccessory(accessory.name, uuid)
     platformAccessory.context = this.buildContext({
@@ -466,15 +616,16 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     })
     this.attachHandler(platformAccessory)
     this.active.set(uuid, platformAccessory)
-    this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [platformAccessory])
+    return platformAccessory
   }
 
+  /** Take over a cached accessory. The caller writes it back, batched with the others. */
   private adoptAccessory(
     existing: PlatformAccessory,
     expectedUuid: string,
     accessory: ResolvedAccessory,
     device: ResolvedDevice | undefined,
-  ): void {
+  ): PlatformAccessory {
     const adopted = existing.UUID !== expectedUuid
     const alreadyAdopted = (existing.context as Partial<AccessoryContext>).adoptedLegacyUuid === true
     // A HAP UUID is immutable, so an adopted accessory keeps its old one and takes
@@ -508,7 +659,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
     this.attachHandler(existing)
     this.active.set(existing.UUID, existing)
-    this.api.updatePlatformAccessories([existing])
+    return existing
   }
 
   private buildContext(input: {
@@ -528,8 +679,8 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       deviceId: accessory.deviceId,
       host: device?.host ?? '',
       port: device?.port ?? DEFAULT_BLUOS_PORT,
-      brand: device?.brand ?? 'BluOS',
-      model: device?.model ?? 'BluOS Player',
+      brand: device?.brand ?? DEFAULT_BRAND,
+      model: device?.model ?? DEFAULT_MODEL,
       serialNumber,
       adoptedLegacyUuid,
       sliderService: accessory.sliderService,
@@ -618,7 +769,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
         onUnreachable: (error) => {
           this.reportUnavailable(device.id, error)
         },
-        resolveEndpoint: async (deviceId) => this.discovery.resolveEndpoint(deviceId, this.discoveryTimeoutSec),
+        resolveEndpoint: async (deviceId) => this.findPlayer(deviceId),
         onEndpointChanged: (endpoint) => {
           this.rememberEndpoint(device.id, endpoint)
         },
@@ -647,7 +798,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       return
     }
     try {
-      const players = await this.discovery.discover(this.discoveryTimeoutSec)
+      const players = await this.startSweep({ complete: false })
       if (this.shuttingDown) {
         return
       }
@@ -701,20 +852,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.rebootGrace.noteSilence(host)
       return
     }
-    for (const handler of this.handlers.get(deviceId) ?? []) {
-      // Guarded exactly like publish. This runs from inside the poll loop's catch
-      // block, so a throw here — a characteristic missing from a hand-edited
-      // cached accessory, a service another plugin removed — would escape as an
-      // unhandled rejection and end the Homebridge process.
-      try {
-        handler.noteUnreachable(error)
-      } catch (failure) {
-        this.log.debug(
-          `${forLog(handler.displayName)} could not be marked unavailable: `
-          + describeError(failure),
-        )
-      }
-    }
+    this.noteUnreachable(this.handlers.get(deviceId) ?? [], error)
   }
 
   /**
@@ -732,8 +870,27 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
     const reason = new Error('the plugin configuration is not usable')
     for (const handlers of this.handlers.values()) {
-      for (const handler of handlers) {
-        handler.noteUnreachable(reason)
+      this.noteUnreachable(handlers, reason)
+    }
+  }
+
+  /**
+   * Tell each handler its player is unreachable, one at a time.
+   *
+   * Guarded per handler. A throw from one, such as a characteristic missing from
+   * a hand-edited cached accessory or a service another plugin removed, must not
+   * stop the rest being marked. From inside the poll loop it would also escape
+   * as an unhandled rejection and end the Homebridge process.
+   */
+  private noteUnreachable(handlers: readonly BaseAccessory[], error: unknown): void {
+    for (const handler of handlers) {
+      try {
+        handler.noteUnreachable(error)
+      } catch (failure) {
+        this.log.debug(
+          `${forLog(handler.displayName)} could not be marked unavailable: `
+          + describeError(failure),
+        )
       }
     }
   }
@@ -746,9 +903,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
    * Accessory Information is left alone so the tile keeps its name and model.
    */
   private markAccessoryUnavailable(accessory: PlatformAccessory): void {
-    const failure = new this.hap.HapStatusError(
-      this.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
-    )
+    const failure = new this.hap.HapStatusError(HAP_SERVICE_COMMUNICATION_FAILURE)
     for (const service of accessory.services) {
       if (service.UUID === this.hap.Service.AccessoryInformation.UUID) {
         continue
