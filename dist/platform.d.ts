@@ -53,6 +53,15 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
     private launchSweep;
     /** Addresses we have just asked to reboot, while silence from them is expected. */
     private readonly rebootGrace;
+    /**
+     * The most recent network sweep, shared by every player looking for its address.
+     *
+     * Without it each silent player ran its own browse and checked every zone on
+     * the network, every minute, for as long as it stayed silent.
+     */
+    private latestSweep;
+    /** When each player last asked for its address. @see findPlayer */
+    private readonly lastAddressLookup;
     /** Accessories whose context changed since the cache was last written. */
     private readonly unsavedContext;
     /** Pending cache write. @see persistContext */
@@ -122,6 +131,24 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      * they decline to send a second request to a box already on its way down.
      */
     isRebooting(host: string): boolean;
+    /**
+     * Browse the network and check what answers, recording it for reuse.
+     *
+     * A sweep that is not `complete` stops once every configured player has
+     * answered. That is enough for any configured player looking up its address,
+     * which is the only use a recorded sweep is put to.
+     */
+    private startSweep;
+    /**
+     * Find a configured player's current address, sharing sweeps between players.
+     *
+     * A player is handed the latest sweep when it started after this player last
+     * asked, or within the last {@link REDISCOVERY_MIN_INTERVAL_MS} on a first ask,
+     * and joins it if it is still running. Otherwise it starts one, which the
+     * others then share. However many players are silent, the network sees about
+     * one sweep per interval, and no player is handed a sweep it has already seen.
+     */
+    private findPlayer;
     /** Current address of a player, preferring the poller when it has one. */
     private hostOf;
     private start;
@@ -180,6 +207,15 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      * half-registered one.
      */
     private reportEverythingUnavailable;
+    /**
+     * Tell each handler its player is unreachable, one at a time.
+     *
+     * Guarded per handler. A throw from one, such as a characteristic missing from
+     * a hand-edited cached accessory or a service another plugin removed, must not
+     * stop the rest being marked. From inside the poll loop it would also escape
+     * as an unhandled rejection and end the Homebridge process.
+     */
+    private noteUnreachable;
     /**
      * Push No Response onto an accessory that has no handler.
      *

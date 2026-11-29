@@ -12,7 +12,7 @@
 
 import type { BluOSClient, Endpoint } from '../../src/api/client'
 import { DevicePoller } from '../../src/poller'
-import { POLL_BACKOFF_BASE_MS, POLL_BACKOFF_MAX_MS } from '../../src/settings'
+import { PLAIN_POLL_INTERVAL_MS, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_MAX_MS } from '../../src/settings'
 import type { PlayerObservation, RefreshReason } from '../../src/types'
 import { raceTimeout, TIMED_OUT } from '../../src/utils/timing'
 import { fakeLogger, observation } from '../helpers/hap'
@@ -460,6 +460,43 @@ describe('DevicePoller', () => {
       // Doubling means a minute buys a handful of attempts, not thirty.
       expect(afterFirstMinute).toBeLessThan(10)
       expect(test.reads.length).toBeGreaterThan(afterFirstMinute)
+    })
+  })
+
+  describe('a player that sends no etag', () => {
+    // Without an etag there is nothing to long-poll with. The API allows a
+    // client that is not long-polling one request every 30 seconds.
+    beforeEach(() => {
+      jest.useFakeTimers()
+    })
+
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    it('reads it every 30 seconds rather than once a second', async () => {
+      const test = setup([async () => observation({ etag: undefined })], { repeatLast: true })
+
+      test.poller.start()
+      await jest.advanceTimersByTimeAsync(PLAIN_POLL_INTERVAL_MS - 1)
+      expect(test.reads).toHaveLength(1)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(test.reads).toHaveLength(2)
+      await test.stop()
+
+      expect(test.polls).toEqual([])
+    })
+
+    it('still reads straight after a write', async () => {
+      const test = setup([async () => observation({ etag: undefined })], { repeatLast: true })
+
+      test.poller.start()
+      await jest.advanceTimersByTimeAsync(0)
+      test.poller.adoptWriteResult({ level: 30, fixedVolume: false, muted: false })
+      await jest.advanceTimersByTimeAsync(0)
+      await test.stop()
+
+      expect(test.reads).toHaveLength(2)
     })
   })
 

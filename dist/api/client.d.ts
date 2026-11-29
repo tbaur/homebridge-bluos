@@ -173,6 +173,15 @@ export declare class BluOSClient {
      */
     private respectResourceGap;
     /**
+     * Claim the next start time for a key, then wait until it arrives.
+     *
+     * The slot is recorded before the wait, not after it. Recording afterwards
+     * lets two callers that arrive inside one gap both read the same last start,
+     * sleep the same amount and fire together, which is exactly what the gap
+     * forbids. A discovery check and a poll can reach one endpoint that way.
+     */
+    private waitForSlot;
+    /**
      * Validate the host and wait out the same-resource gap, then name the target.
      *
      * Shared by every request whatever its method, so a new call path cannot

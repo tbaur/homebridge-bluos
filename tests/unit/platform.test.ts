@@ -637,6 +637,38 @@ describe('BluOSPlatform', () => {
         && line.includes('Remove it in the Homebridge UI'))).toBe(true)
     })
 
+    it('marks every kept accessory as No Response even when one of them throws', () => {
+      const test = build({ devices: 'everything' as never })
+      const volume = cached('uuid:volume', 'Zone One', {
+        kind: 'volume',
+        deviceId: device.id,
+        serialNumber: 'volume',
+        sliderService: 'fan',
+      })
+      const fan = (volume as unknown as FakeAccessory).addService(new FakeService('Fanv2'))
+      Object.defineProperty(fan.getCharacteristic('RotationSpeed'), 'updates', {
+        get() {
+          throw new Error('HAP is unhappy')
+        },
+      })
+      const mute = cached('uuid:mute', 'Zone One Mute', {
+        kind: 'mute',
+        deviceId: device.id,
+        serialNumber: 'mute',
+        sliderService: 'fan',
+      })
+      test.platform.configureAccessory(volume)
+      test.platform.configureAccessory(mute)
+
+      test.launch()
+
+      const muteSwitch = (mute as unknown as FakeAccessory).getService('Switch')
+      expect(muteSwitch?.lastValue('On')).toBeInstanceOf(Error)
+      expect(test.log.calls.some((line) => line.includes('could not be marked unavailable')))
+        .toBe(true)
+      expect(test.log.calls.some((line) => line.includes('failed to start'))).toBe(false)
+    })
+
     it('explains that nothing was lost', () => {
       const test = build({ devices: 'everything' as never })
 

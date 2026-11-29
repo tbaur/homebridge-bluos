@@ -25,11 +25,8 @@ import type { PlatformAccessory, Service } from 'homebridge';
 import type { WriteScope } from '../api/client';
 import type { AccessoryContext, PlayerObservation, RefreshReason, RefreshableAccessory } from '../types';
 import type { AccessoryHost } from './host';
-/** A concrete HAP service class, such as `Service.Fanv2`. */
-export type ServiceConstructor = {
-    UUID: string;
-    new (displayName?: string, subtype?: string): Service;
-};
+import { type ServiceConstructor } from './services';
+export type { ServiceConstructor } from './services';
 /** Everything an accessory needs to attach itself to a restored accessory. */
 export interface AccessoryInit {
     host: AccessoryHost;

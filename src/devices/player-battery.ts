@@ -22,6 +22,7 @@ import type { API, CharacteristicValue, PlatformAccessory, Service } from 'homeb
 
 import type { PlayerObservation } from '../types'
 import { forLog } from '../utils'
+import { requireService } from './services'
 
 /** Below this percentage HomeKit is told the battery is low. */
 const LOW_BATTERY_THRESHOLD = 20
@@ -133,18 +134,4 @@ export function dropPlayerBattery(accessory: PlatformAccessory, hap: API['hap'])
   if (stale !== undefined) {
     accessory.removeService(stale)
   }
-}
-
-type BatteryServiceCtor = {
-  UUID: string
-  new (displayName?: string, subtype?: string): Service
-}
-
-function requireService(
-  accessory: PlatformAccessory,
-  ServiceType: BatteryServiceCtor,
-  displayName: string,
-): Service {
-  const existing = accessory.services.find((service) => service.UUID === ServiceType.UUID)
-  return existing ?? accessory.addService(new ServiceType(displayName))
 }

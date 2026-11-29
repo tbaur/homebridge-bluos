@@ -36,59 +36,16 @@
  * and reports the ones it does find as failures.
  */
 
-import type { CharacteristicValue, Service } from 'homebridge'
-
-import { MOMENTARY_RESET_MS } from '../settings'
-import type { PlayerObservation, RefreshReason } from '../types'
 import { describeError, forLog } from '../utils'
-import { BaseAccessory, type AccessoryInit } from './base-accessory'
 import type { RebootTarget } from './host'
+import { RebootSwitch } from './reboot-switch'
 
 /** A restart button for the whole network. */
-export class RebootAllAccessory extends BaseAccessory {
-  private readonly service: Service
+export class RebootAllAccessory extends RebootSwitch {
+  protected readonly pressLabel = 'reboot all'
 
-  private resetTimer: ReturnType<typeof setTimeout> | undefined
-
-  /** True from a press until the tile springs back. @see writeOn */
-  private rebooting = false
-
-  constructor(init: AccessoryInit) {
-    super(init)
-    const { Characteristic: Char, Service: HapService } = this.host.hap
-    this.service = this.requireService(HapService.Switch)
-    this.service.setCharacteristic(Char.Name, this.displayName)
-    this.service
-      .getCharacteristic(Char.On)
-      .onGet(() => this.rebooting)
-      .onSet(async (value) => this.writeOn(value))
-  }
-
-  private async writeOn(value: CharacteristicValue): Promise<void> {
-    if (value !== true) {
-      return
-    }
-    if (this.rebooting) {
-      this.host.log.info(
-        `${forLog(this.displayName)}: a restart is already under way; ignoring this press`,
-      )
-      return
-    }
-    this.rebooting = true
-    await this.completeWithinBudget('reboot all', async () => {
-      try {
-        await this.runWave()
-      } finally {
-        // Inside the work rather than around the budget. The budget expires long
-        // before the sweep finishes, so resetting there springs the tile back
-        // before the first line of the log is written.
-        this.scheduleReset()
-      }
-    })
-  }
-
-  /** Sweep for targets, then restart every one that is not already going down. */
-  private async runWave(): Promise<void> {
+  /** One wave: sweep for targets, then restart every one not already going down. */
+  protected async press(): Promise<void> {
     const targets = await this.host.rebootTargets()
     if (targets.length === 0) {
       this.host.log.warn(
@@ -209,25 +166,6 @@ export class RebootAllAccessory extends BaseAccessory {
   }
 
   /**
-   * Spring the tile back to off, the way a real button returns.
-   *
-   * Clearing {@link rebooting} here rather than when the wave finishes keeps the
-   * reported value and the pushed value in step: HomeKit is told off at the same
-   * moment a read would start answering off.
-   */
-  private scheduleReset(): void {
-    if (this.resetTimer !== undefined) {
-      clearTimeout(this.resetTimer)
-    }
-    this.resetTimer = setTimeout(() => {
-      this.resetTimer = undefined
-      this.rebooting = false
-      this.service.updateCharacteristic(this.host.hap.Characteristic.On, false)
-    }, MOMENTARY_RESET_MS)
-    this.resetTimer.unref?.()
-  }
-
-  /**
    * Never marked unreachable.
    *
    * Overridden rather than left to the base class because this accessory has no
@@ -239,19 +177,6 @@ export class RebootAllAccessory extends BaseAccessory {
     this.host.log.debug(
       `${forLog(this.displayName)} has no player of its own to be unreachable: ${describeError(error)}`,
     )
-  }
-
-  /** Nothing to apply: this accessory is a button, not a reading. */
-  protected override updateFromObservation(
-    _observation: PlayerObservation,
-    _reason: RefreshReason,
-  ): void {
-    // Intentionally empty. See the note above.
-  }
-
-  /** Never unavailable. @see noteUnreachable */
-  protected override markUnavailable(): void {
-    // Intentionally empty. See the note above.
   }
 }
 

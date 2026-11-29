@@ -531,6 +531,28 @@ describe('validateConfig', () => {
     expect(result.devices[0]).toMatchObject({ model: 'CI S2', brand: 'NAD' })
   })
 
+  it('caps a model and brand at HomeKit\'s length, not the log field\'s', () => {
+    // These become the Manufacturer and Model characteristics, which HomeKit
+    // limits to 64 characters.
+    const result = validateConfig({
+      platform: 'BluOS',
+      devices: [{ ...validDevice, model: 'm'.repeat(90), brand: 'b'.repeat(90) }],
+    })
+
+    expect(result.devices[0]?.model).toHaveLength(MAX_NAME_LENGTH)
+    expect(result.devices[0]?.brand).toHaveLength(MAX_NAME_LENGTH)
+  })
+
+  it('drops a model or brand that is blank once cleaned', () => {
+    const result = validateConfig({
+      platform: 'BluOS',
+      devices: [{ ...validDevice, model: ' \n ', brand: '' }],
+    })
+
+    expect(result.devices[0]).not.toHaveProperty('model')
+    expect(result.devices[0]).not.toHaveProperty('brand')
+  })
+
   describe('volume presets', () => {
     it('accepts valid presets', () => {
       const result = validateConfig({

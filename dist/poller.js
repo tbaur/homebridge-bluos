@@ -185,6 +185,12 @@ class DevicePoller {
                 this.observation = observation;
                 this.options.onObservation(observation, first ? 'startup' : 'poll');
                 first = false;
+                if (observation.etag === undefined) {
+                    // Nothing to long-poll with, so the next read would be another plain
+                    // one, a second later and forever. The API allows one every 30 s. A
+                    // write or a refresh still wakes this early.
+                    await this.sleepInterruptibly(settings_1.PLAIN_POLL_INTERVAL_MS);
+                }
             }
             catch (error) {
                 if (this.stopped) {

@@ -40,56 +40,21 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RebootAccessory = void 0;
-const settings_1 = require("../settings");
 const utils_1 = require("../utils");
-const base_accessory_1 = require("./base-accessory");
+const reboot_switch_1 = require("./reboot-switch");
 /** A restart button for one player. */
-class RebootAccessory extends base_accessory_1.BaseAccessory {
-    service;
-    resetTimer;
-    /** True from a press until the tile springs back. @see writeOn */
-    rebooting = false;
+class RebootAccessory extends reboot_switch_1.RebootSwitch {
+    pressLabel = 'reboot';
     constructor(init) {
         super(init);
-        const { Characteristic: Char, Service: HapService } = this.host.hap;
-        this.service = this.requireService(HapService.Switch);
-        this.service.setCharacteristic(Char.Name, this.displayName);
-        this.service
-            .getCharacteristic(Char.On)
-            .onGet(() => this.rebooting)
-            .onSet(async (value) => this.writeOn(value));
         const shared = this.host.playersSharingAddress(this.deviceId);
         if (shared.length > 0) {
             this.host.log.warn(`${(0, utils_1.forLog)(this.displayName)}: will also reboot ${shared.map(utils_1.forLog).join(', ')}: `
                 + 'they are zones of one chassis, and BluOS reboots the whole box');
         }
     }
-    async writeOn(value) {
-        if (value !== true) {
-            return;
-        }
-        if (this.rebooting) {
-            // A press that arrives while one is still being sent is a duplicate, not a
-            // second instruction: the box can only be restarted once.
-            this.host.log.info(`${(0, utils_1.forLog)(this.displayName)}: a restart is already under way; ignoring this press`);
-            return;
-        }
-        this.rebooting = true;
-        await this.completeWithinBudget('reboot', async () => {
-            try {
-                await this.sendReboot();
-            }
-            finally {
-                // Inside the work rather than around the budget, so the tile springs back
-                // when the reboot is actually done instead of when HomeKit stopped
-                // waiting for it. A failed reboot resets too: a tile left on would
-                // suggest something is still happening.
-                this.scheduleReset();
-            }
-        });
-    }
     /** Send the reboot, unless this box is already on its way down. */
-    async sendReboot() {
+    async press() {
         const endpoint = this.host.endpointFor(this.deviceId);
         if (endpoint === undefined) {
             throw new Error('player is no longer configured');
@@ -109,44 +74,6 @@ class RebootAccessory extends base_accessory_1.BaseAccessory {
         // Never a group operation. Grouping decides where a *volume* change
         // reaches; a reboot restarts a box and has no notion of followers.
         this.logAction(result.acknowledged ? 'REBOOT' : 'REBOOT (sent; the player stopped answering, as expected)', { tellSlaves: false });
-    }
-    /**
-     * Spring the tile back to off, the way a real button returns.
-     *
-     * Clearing {@link rebooting} here rather than when the work finishes keeps the
-     * reported value and the pushed value in step: HomeKit is told off at the same
-     * moment a read would start answering off.
-     */
-    scheduleReset() {
-        if (this.resetTimer !== undefined) {
-            clearTimeout(this.resetTimer);
-        }
-        this.resetTimer = setTimeout(() => {
-            this.resetTimer = undefined;
-            this.rebooting = false;
-            this.service.updateCharacteristic(this.host.hap.Characteristic.On, false);
-        }, settings_1.MOMENTARY_RESET_MS);
-        // Nothing is waiting on this, so it must not hold Homebridge open at shutdown.
-        this.resetTimer.unref?.();
-    }
-    /**
-     * Nothing to apply.
-     *
-     * A button has no reading to refresh. Declared rather than inherited because
-     * the base class requires it, and an empty body with a reason is clearer than
-     * a subclass that quietly does nothing.
-     */
-    updateFromObservation(_observation, _reason) {
-        // Intentionally empty. See the note above.
-    }
-    /**
-     * Stay available even when the player is not answering.
-     *
-     * See the file header: this is the one accessory that must remain pressable
-     * while its player is unreachable, because that is when it is needed.
-     */
-    markUnavailable() {
-        // Intentionally empty. See the note above.
     }
 }
 exports.RebootAccessory = RebootAccessory;

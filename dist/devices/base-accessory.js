@@ -26,6 +26,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.BaseAccessory = void 0;
 const settings_1 = require("../settings");
 const utils_1 = require("../utils");
+const services_1 = require("./services");
 /** Base class for every accessory this plugin exposes. */
 class BaseAccessory {
     host;
@@ -108,7 +109,7 @@ class BaseAccessory {
      * Response, which is the honest answer before the first successful poll.
      */
     communicationFailure() {
-        return new this.host.hap.HapStatusError(this.host.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+        return new this.host.hap.HapStatusError(settings_1.HAP_SERVICE_COMMUNICATION_FAILURE);
     }
     /** Throw if this accessory has no observed state to report. */
     requireObservedState() {
@@ -198,11 +199,7 @@ class BaseAccessory {
      * user's HomeKit room assignment, name and automations across a restart.
      */
     requireService(type) {
-        // Matched by UUID against the restored service list rather than through
-        // `getService`, whose generic signature does not admit a concrete service
-        // subclass without a cast.
-        const existing = this.accessory.services.find((service) => service.UUID === type.UUID);
-        return existing ?? this.accessory.addService(new type(this.displayName));
+        return (0, services_1.requireService)(this.accessory, type, this.displayName);
     }
     /**
      * Remove a service this accessory no longer represents.

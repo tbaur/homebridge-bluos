@@ -37,39 +37,12 @@
  * the other zone. The constructor says so once at startup, naming the rooms,
  * because the alternative is finding out by silencing one.
  */
-import type { PlayerObservation, RefreshReason } from '../types';
-import { BaseAccessory, type AccessoryInit } from './base-accessory';
+import type { AccessoryInit } from './base-accessory';
+import { RebootSwitch } from './reboot-switch';
 /** A restart button for one player. */
-export declare class RebootAccessory extends BaseAccessory {
-    private readonly service;
-    private resetTimer;
-    /** True from a press until the tile springs back. @see writeOn */
-    private rebooting;
+export declare class RebootAccessory extends RebootSwitch {
+    protected readonly pressLabel = "reboot";
     constructor(init: AccessoryInit);
-    private writeOn;
     /** Send the reboot, unless this box is already on its way down. */
-    private sendReboot;
-    /**
-     * Spring the tile back to off, the way a real button returns.
-     *
-     * Clearing {@link rebooting} here rather than when the work finishes keeps the
-     * reported value and the pushed value in step: HomeKit is told off at the same
-     * moment a read would start answering off.
-     */
-    private scheduleReset;
-    /**
-     * Nothing to apply.
-     *
-     * A button has no reading to refresh. Declared rather than inherited because
-     * the base class requires it, and an empty body with a reason is clearer than
-     * a subclass that quietly does nothing.
-     */
-    protected updateFromObservation(_observation: PlayerObservation, _reason: RefreshReason): void;
-    /**
-     * Stay available even when the player is not answering.
-     *
-     * See the file header: this is the one accessory that must remain pressable
-     * while its player is unreachable, because that is when it is needed.
-     */
-    protected markUnavailable(): void;
+    protected press(): Promise<void>;
 }

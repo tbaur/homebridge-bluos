@@ -231,25 +231,31 @@ class BluOSClient {
         }
     }
     async respectControlRate(endpoint) {
-        const key = (0, identity_1.formatEndpoint)(endpoint.host, endpoint.port);
-        const last = this.lastControlRequest.get(key);
-        const elapsed = last === undefined ? Number.POSITIVE_INFINITY : this.now() - last;
-        if (elapsed < settings_1.CONTROL_RATE_LIMIT_MS) {
-            await this.sleep(settings_1.CONTROL_RATE_LIMIT_MS - elapsed);
-        }
-        this.lastControlRequest.set(key, this.now());
+        await this.waitForSlot(this.lastControlRequest, (0, identity_1.formatEndpoint)(endpoint.host, endpoint.port), settings_1.CONTROL_RATE_LIMIT_MS);
     }
     /**
      * Wait out the API's one-second minimum gap between consecutive requests for
      * the same resource on the same endpoint.
      */
     async respectResourceGap(key) {
-        const last = this.lastResourceRequest.get(key);
-        const elapsed = last === undefined ? Number.POSITIVE_INFINITY : this.now() - last;
-        if (elapsed < settings_1.SAME_RESOURCE_MIN_GAP_MS) {
-            await this.sleep(settings_1.SAME_RESOURCE_MIN_GAP_MS - elapsed);
+        await this.waitForSlot(this.lastResourceRequest, key, settings_1.SAME_RESOURCE_MIN_GAP_MS);
+    }
+    /**
+     * Claim the next start time for a key, then wait until it arrives.
+     *
+     * The slot is recorded before the wait, not after it. Recording afterwards
+     * lets two callers that arrive inside one gap both read the same last start,
+     * sleep the same amount and fire together, which is exactly what the gap
+     * forbids. A discovery check and a poll can reach one endpoint that way.
+     */
+    async waitForSlot(slots, key, gapMs) {
+        const now = this.now();
+        const last = slots.get(key);
+        const start = last === undefined ? now : Math.max(now, last + gapMs);
+        slots.set(key, start);
+        if (start > now) {
+            await this.sleep(start - now);
         }
-        this.lastResourceRequest.set(key, this.now());
     }
     /**
      * Validate the host and wait out the same-resource gap, then name the target.

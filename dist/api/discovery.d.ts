@@ -72,6 +72,8 @@ export declare class BluOSDiscovery {
     private readonly createMdns;
     /** Live browse windows, so a shutdown does not have to wait one out. */
     private readonly openWindows;
+    /** Aborts the `/SyncStatus` checks in flight when {@link cancelAll} runs. */
+    private readonly cancellation;
     private cancelled;
     constructor(options: DiscoveryOptions);
     /**
@@ -81,6 +83,9 @@ export declare class BluOSDiscovery {
      * without this a shutdown during an address re-resolution keeps the Homebridge
      * process alive for the rest of the window — up to 30 s per unreachable
      * player. One-way by design: it is only called when the platform is stopping.
+     *
+     * Also aborts the `/SyncStatus` checks already in flight. Each one can otherwise
+     * hold a shutdown for the full status timeout.
      */
     cancelAll(): void;
     /**
@@ -88,8 +93,18 @@ export declare class BluOSDiscovery {
      *
      * Failures are logged and skipped rather than thrown: a single unreachable
      * player must not deny the user the rest of the fleet.
+     *
+     * With `wanted`, the candidates whose advertised MAC matches a wanted id are
+     * checked first, and checking stops once every wanted id has answered. The
+     * result then holds every wanted player but may leave out others, so a
+     * caller that needs the whole network, such as Reboot All, passes no `wanted`.
+     * Nothing is skipped on the strength of the advertisement alone: a secondary
+     * zone advertises no MAC, and a player's TXT record could name a different
+     * NIC from the one `/SyncStatus` reports.
      */
-    discover(timeoutSec: number): Promise<DiscoveredPlayer[]>;
+    discover(timeoutSec: number, options?: {
+        wanted?: ReadonlySet<string>;
+    }): Promise<DiscoveredPlayer[]>;
     /**
      * Verify candidates a few at a time.
      *
@@ -102,8 +117,9 @@ export declare class BluOSDiscovery {
     /**
      * Find the current address of an already-known player.
      *
-     * Called at launch and after a player goes silent, so a DHCP lease change does
-     * not require the user to re-save configuration.
+     * Stops checking candidates once this player has answered. The platform uses
+     * a shared sweep instead, so several silent players do not each browse the
+     * network; this remains for callers that want one player.
      */
     resolveEndpoint(playerId: string, timeoutSec: number): Promise<Endpoint | undefined>;
     /** Probe one endpoint directly, for the UI's manual-entry path. */

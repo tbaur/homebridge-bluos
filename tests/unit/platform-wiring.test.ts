@@ -80,7 +80,14 @@ jest.mock('../../src/poller', () => ({
 class FakeDiscovery {
   static cancelled = 0
 
-  async discover(): Promise<unknown[]> {
+  /** The `wanted` set each sweep was given, or undefined for a complete one. */
+  static sweeps: (ReadonlySet<string> | undefined)[] = []
+
+  async discover(
+    _timeoutSec: number,
+    options: { wanted?: ReadonlySet<string> } = {},
+  ): Promise<unknown[]> {
+    FakeDiscovery.sweeps.push(options.wanted)
     if (discovered.failure !== undefined) {
       throw discovered.failure
     }
@@ -104,7 +111,7 @@ jest.mock('../../src/api/discovery', () => ({
 
 // Imported after the substitutions above, which jest hoists above this line.
 import { BluOSPlatform } from '../../src/platform'
-import { PLATFORM_NAME } from '../../src/settings'
+import { PLATFORM_NAME, REDISCOVERY_MIN_INTERVAL_MS } from '../../src/settings'
 
 class FakePlatformAccessory extends FakeAccessory {
   constructor(displayName: string, readonly UUID: string) {
@@ -168,6 +175,7 @@ describe('BluOSPlatform poller wiring', () => {
     built.length = 0
     discovered.players = []
     delete discovered.failure
+    FakeDiscovery.sweeps = []
   })
 
   afterEach(() => {
@@ -387,6 +395,83 @@ describe('BluOSPlatform poller wiring', () => {
 
     await expect(built[0]?.options.resolveEndpoint(device.id)).resolves.toBeUndefined()
     expect(test.platform.isDisabled).toBe(false)
+  })
+
+  describe('address lookups', () => {
+    const second = { ...device, id: '90:56:82:00:00:03:11000', name: 'Zone Two', host: '192.168.1.12' }
+
+    it('answers a lookup from a player found on its new address', async () => {
+      discovered.players = [{ id: device.id, host: '192.168.1.99', port: 11_000 }]
+      const test = build()
+      test.launch()
+
+      await expect(built[0]?.options.resolveEndpoint(device.id))
+        .resolves.toEqual({ host: '192.168.1.99', port: 11_000 })
+    })
+
+    it('stops the launch sweep at the configured players', () => {
+      const test = build({ devices: [device, second] })
+      test.launch()
+
+      expect(FakeDiscovery.sweeps).toEqual([new Set([device.id, second.id])])
+    })
+
+    it('shares one sweep between players that go silent together', async () => {
+      const test = build({ devices: [device, second] })
+      test.launch()
+      jest.advanceTimersByTime(REDISCOVERY_MIN_INTERVAL_MS + 1)
+      const before = FakeDiscovery.sweeps.length
+
+      await Promise.all([
+        built[0]?.options.resolveEndpoint(device.id),
+        built[1]?.options.resolveEndpoint(second.id),
+      ])
+
+      expect(FakeDiscovery.sweeps.length - before).toBe(1)
+    })
+
+    it('never hands a player a sweep it has already seen', async () => {
+      const test = build({ devices: [device, second] })
+      test.launch()
+      jest.advanceTimersByTime(REDISCOVERY_MIN_INTERVAL_MS + 1)
+      await built[0]?.options.resolveEndpoint(device.id)
+      const before = FakeDiscovery.sweeps.length
+
+      // The poller's own rate limit spaces its asks a minute apart.
+      jest.advanceTimersByTime(REDISCOVERY_MIN_INTERVAL_MS)
+      await built[0]?.options.resolveEndpoint(device.id)
+
+      expect(FakeDiscovery.sweeps.length - before).toBe(1)
+    })
+
+    it('hands a second player a sweep the first one started after it last asked', async () => {
+      const test = build({ devices: [device, second] })
+      test.launch()
+      jest.advanceTimersByTime(REDISCOVERY_MIN_INTERVAL_MS + 1)
+      await built[1]?.options.resolveEndpoint(second.id)
+      jest.advanceTimersByTime(1_000)
+      await built[0]?.options.resolveEndpoint(device.id)
+      const before = FakeDiscovery.sweeps.length
+
+      jest.advanceTimersByTime(REDISCOVERY_MIN_INTERVAL_MS - 2_000)
+      await built[0]?.options.resolveEndpoint(device.id)
+      jest.advanceTimersByTime(2_000)
+      await built[1]?.options.resolveEndpoint(second.id)
+
+      // The first player's sweep is newer than the second's last ask, so the
+      // second shares it instead of starting another.
+      expect(FakeDiscovery.sweeps.length - before).toBe(1)
+    })
+
+    it('gives the global reboot switch a complete sweep', async () => {
+      const test = build({ devices: [device], options: { rebootAll: true } })
+      test.launch()
+      FakeDiscovery.sweeps = []
+
+      await test.platform.rebootTargets()
+
+      expect(FakeDiscovery.sweeps).toEqual([undefined])
+    })
   })
 
   it('reports a failure to start rather than letting it escape', () => {

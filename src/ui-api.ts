@@ -23,4 +23,5 @@ export {
   MAX_DISCOVERY_TIMEOUT_SEC,
   MIN_DISCOVERY_TIMEOUT_SEC,
 } from './settings'
+export { checkProbeTarget } from './utils/probe-target'
 export { isProbeableHost, isValidHost } from './utils/validators'

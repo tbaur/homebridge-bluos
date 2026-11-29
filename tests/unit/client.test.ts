@@ -235,6 +235,32 @@ describe('BluOSClient', () => {
       expect(timing.sleeps).toEqual([SAME_RESOURCE_MIN_GAP_MS - 600])
     })
 
+    it('spaces requests that arrive together, rather than firing them at once', async () => {
+      // A discovery check and a poll can reach one endpoint inside one gap. Each
+      // has to claim its own slot, or both read the same last start, wait the
+      // same time, and arrive together.
+      const sleeps: number[] = []
+      const { calls, httpGet } = recordingHttp(SYNC_STATUS_CI_S2_ZONE_TWO)
+      const client = new BluOSClient({
+        log: logger(),
+        httpGet,
+        now: () => 1_000_000,
+        sleep: async (ms: number) => {
+          sleeps.push(ms)
+          await Promise.resolve()
+        },
+      })
+
+      await Promise.all([
+        client.readSyncStatus(endpoint),
+        client.readSyncStatus(endpoint),
+        client.readSyncStatus(endpoint),
+      ])
+
+      expect(calls).toHaveLength(3)
+      expect(sleeps).toEqual([SAME_RESOURCE_MIN_GAP_MS, 2 * SAME_RESOURCE_MIN_GAP_MS])
+    })
+
     it('spaces consecutive control calls', async () => {
       const timing = fakeTiming()
       const { httpGet } = recordingHttp(VOLUME_CI_S2_ZONE_TWO)

@@ -26,6 +26,7 @@ import { BluOSClient } from './api/client'
 import type { VolumeResult } from './api/sync-status'
 import {
   FAILURES_BEFORE_REDISCOVERY,
+  PLAIN_POLL_INTERVAL_MS,
   POLL_FAILURES_BEFORE_UNKNOWN,
   POLL_BACKOFF_BASE_MS,
   POLL_BACKOFF_MAX_MS,
@@ -243,6 +244,12 @@ export class DevicePoller {
         this.observation = observation
         this.options.onObservation(observation, first ? 'startup' : 'poll')
         first = false
+        if (observation.etag === undefined) {
+          // Nothing to long-poll with, so the next read would be another plain
+          // one, a second later and forever. The API allows one every 30 s. A
+          // write or a refresh still wakes this early.
+          await this.sleepInterruptibly(PLAIN_POLL_INTERVAL_MS)
+        }
       } catch (error) {
         if (this.stopped) {
           return

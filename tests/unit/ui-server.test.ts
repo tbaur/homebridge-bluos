@@ -20,6 +20,7 @@ import {
   MAX_DISCOVERY_TIMEOUT_SEC,
   MIN_DISCOVERY_TIMEOUT_SEC,
 } from '../../src/settings'
+import { checkProbeTarget } from '../../src/utils/probe-target'
 import { isProbeableHost, isValidHost } from '../../src/utils/validators'
 
 interface UiRequestHandler {
@@ -69,12 +70,15 @@ const behaviour: {
   probed: { host: string; port: number }[]
   probeAnswers: Map<number, unknown>
   discoverTimeouts: number[]
+  /** What each hostname resolves to. A name missing here does not resolve. */
+  lookups: Map<string, string[]>
   failure?: Error
 } = {
   players: [],
   probed: [],
   probeAnswers: new Map(),
   discoverTimeouts: [],
+  lookups: new Map(),
 }
 
 class FakeDiscovery {
@@ -103,6 +107,15 @@ jest.mock(
     },
     isValidHost,
     isProbeableHost,
+    checkProbeTarget: async (host: string) => checkProbeTarget(host, {
+      lookup: async (name) => {
+        const addresses = behaviour.lookups.get(name)
+        if (addresses === undefined) {
+          throw new Error(`getaddrinfo ENOTFOUND ${name}`)
+        }
+        return addresses
+      },
+    }),
     DOCUMENTED_BLUOS_PORTS,
     DEFAULT_DISCOVERY_TIMEOUT_SEC,
     MIN_DISCOVERY_TIMEOUT_SEC,
@@ -153,6 +166,7 @@ describe('the configuration UI backend', () => {
     behaviour.probed = []
     behaviour.probeAnswers = new Map()
     behaviour.discoverTimeouts = []
+    behaviour.lookups = new Map()
     delete behaviour.failure
   })
 
@@ -384,11 +398,37 @@ describe('the configuration UI backend', () => {
 
     it('accepts a hostname as well as an address', async () => {
       behaviour.probeAnswers.set(11_000, player)
+      behaviour.lookups.set('player-5.local', ['192.168.1.11'])
       const server = load()
 
       await handler(server, '/probe')({ host: 'player-5.local', port: 11_000 })
 
+      // The name is what gets saved, so it is what gets probed.
       expect(behaviour.probed).toEqual([{ host: 'player-5.local', port: 11_000 }])
+    })
+
+    it('refuses a local-looking name that resolves to a public address', async () => {
+      // A single-label name can pick up a DNS search domain and land anywhere.
+      behaviour.lookups.set('player', ['203.0.113.7'])
+      const server = load()
+
+      await expect(handler(server, '/probe')({ host: 'player', port: 11_000 }))
+        .rejects.toMatchObject({
+          name: 'RequestError',
+          message: expect.stringContaining('outside your local network'),
+        })
+      expect(behaviour.probed).toEqual([])
+    })
+
+    it('says so when a name cannot be found', async () => {
+      const server = load()
+
+      await expect(handler(server, '/probe')({ host: 'player-5.local', port: 11_000 }))
+        .rejects.toMatchObject({
+          name: 'RequestError',
+          message: 'Could not find player-5.local on the network.',
+        })
+      expect(behaviour.probed).toEqual([])
     })
   })
 

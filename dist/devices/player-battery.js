@@ -23,6 +23,7 @@ exports.PlayerBattery = void 0;
 exports.attachHostedBattery = attachHostedBattery;
 exports.dropPlayerBattery = dropPlayerBattery;
 const utils_1 = require("../utils");
+const services_1 = require("./services");
 /** Below this percentage HomeKit is told the battery is low. */
 const LOW_BATTERY_THRESHOLD = 20;
 /** Charge level, charging state and low-battery on one HAP Battery service. */
@@ -34,7 +35,7 @@ class PlayerBattery {
     constructor(init) {
         this.init = init;
         const { Characteristic: Char, Service: HapService } = init.hap;
-        this.service = requireService(init.accessory, HapService.Battery, init.displayName);
+        this.service = (0, services_1.requireService)(init.accessory, HapService.Battery, init.displayName);
         this.service.setCharacteristic(Char.Name, init.displayName);
         this.service.getCharacteristic(Char.BatteryLevel).onGet(() => this.readLevel());
         this.service.getCharacteristic(Char.StatusLowBattery).onGet(() => this.readLowBattery());
@@ -102,8 +103,4 @@ function dropPlayerBattery(accessory, hap) {
     if (stale !== undefined) {
         accessory.removeService(stale);
     }
-}
-function requireService(accessory, ServiceType, displayName) {
-    const existing = accessory.services.find((service) => service.UUID === ServiceType.UUID);
-    return existing ?? accessory.addService(new ServiceType(displayName));
 }

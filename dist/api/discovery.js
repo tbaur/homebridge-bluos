@@ -55,6 +55,14 @@ function isA(record) {
     return record.type === 'A';
 }
 /**
+ * True when a candidate's TXT record names a MAC that, with its port, is one of
+ * the given player ids. Used only to order checks, never to skip one.
+ */
+function isAdvertisedAs(entry, ids) {
+    const mac = (0, identity_1.parseMac)(entry.txt.mac)?.mac;
+    return mac !== undefined && ids.has((0, identity_1.makePlayerId)(mac, entry.endpoint.port));
+}
+/**
  * Decode TXT record data into key/value pairs.
  *
  * BluOS primaries advertise `model`, `version`, `mac` and `zs`; secondary zones
@@ -83,6 +91,8 @@ class BluOSDiscovery {
     createMdns;
     /** Live browse windows, so a shutdown does not have to wait one out. */
     openWindows = new Set();
+    /** Aborts the `/SyncStatus` checks in flight when {@link cancelAll} runs. */
+    cancellation = new AbortController();
     cancelled = false;
     constructor(options) {
         this.log = options.log;
@@ -96,9 +106,13 @@ class BluOSDiscovery {
      * without this a shutdown during an address re-resolution keeps the Homebridge
      * process alive for the rest of the window — up to 30 s per unreachable
      * player. One-way by design: it is only called when the platform is stopping.
+     *
+     * Also aborts the `/SyncStatus` checks already in flight. Each one can otherwise
+     * hold a shutdown for the full status timeout.
      */
     cancelAll() {
         this.cancelled = true;
+        this.cancellation.abort();
         for (const window of this.openWindows) {
             window.interrupt();
         }
@@ -109,12 +123,20 @@ class BluOSDiscovery {
      *
      * Failures are logged and skipped rather than thrown: a single unreachable
      * player must not deny the user the rest of the fleet.
+     *
+     * With `wanted`, the candidates whose advertised MAC matches a wanted id are
+     * checked first, and checking stops once every wanted id has answered. The
+     * result then holds every wanted player but may leave out others, so a
+     * caller that needs the whole network, such as Reboot All, passes no `wanted`.
+     * Nothing is skipped on the strength of the advertisement alone: a secondary
+     * zone advertises no MAC, and a player's TXT record could name a different
+     * NIC from the one `/SyncStatus` reports.
      */
-    async discover(timeoutSec) {
+    async discover(timeoutSec, options = {}) {
         const candidates = await this.browse(timeoutSec);
         const endpoints = this.toEndpoints(candidates);
         this.log.debug(`discovery: ${endpoints.length} candidate endpoint(s) to verify`);
-        const verified = await this.verifyAll(endpoints);
+        const verified = await this.verifyAll(endpoints, options.wanted);
         return verified.sort((left, right) => left.name.localeCompare(right.name));
     }
     /**
@@ -125,37 +147,46 @@ class BluOSDiscovery {
      * every advertisement at once would let whatever answered the browse decide how
      * many sockets this plugin opens at one moment.
      */
-    async verifyAll(entries) {
+    async verifyAll(entries, wanted) {
+        const outstanding = wanted === undefined || wanted.size === 0 ? undefined : new Set(wanted);
+        const ordered = outstanding === undefined
+            ? entries
+            : [
+                ...entries.filter((entry) => isAdvertisedAs(entry, outstanding)),
+                ...entries.filter((entry) => !isAdvertisedAs(entry, outstanding)),
+            ];
         const found = [];
         let next = 0;
         const take = () => {
-            const entry = entries[next];
+            const entry = ordered[next];
             next += 1;
             return entry;
         };
         const worker = async () => {
             for (let entry = take(); entry !== undefined; entry = take()) {
-                if (this.cancelled) {
+                if (this.cancelled || outstanding?.size === 0) {
                     return;
                 }
                 const player = await this.verify(entry);
                 if (player !== undefined) {
                     found.push(player);
+                    outstanding?.delete(player.id);
                 }
             }
         };
-        const width = Math.min(settings_1.DISCOVERY_VERIFY_CONCURRENCY, entries.length);
+        const width = Math.min(settings_1.DISCOVERY_VERIFY_CONCURRENCY, ordered.length);
         await Promise.all(Array.from({ length: width }, async () => worker()));
         return found;
     }
     /**
      * Find the current address of an already-known player.
      *
-     * Called at launch and after a player goes silent, so a DHCP lease change does
-     * not require the user to re-save configuration.
+     * Stops checking candidates once this player has answered. The platform uses
+     * a shared sweep instead, so several silent players do not each browse the
+     * network; this remains for callers that want one player.
      */
     async resolveEndpoint(playerId, timeoutSec) {
-        const players = await this.discover(timeoutSec);
+        const players = await this.discover(timeoutSec, { wanted: new Set([playerId]) });
         const match = players.find((player) => player.id === playerId);
         return match === undefined ? undefined : { host: match.host, port: match.port };
     }
@@ -166,7 +197,7 @@ class BluOSDiscovery {
     async verify(entry) {
         const target = (0, identity_1.formatEndpoint)(entry.endpoint.host, entry.endpoint.port);
         try {
-            const observation = await this.client.readSyncStatus(entry.endpoint);
+            const observation = await this.client.readSyncStatus(entry.endpoint, this.cancellation.signal);
             // A multi-zone secondary reports its chassis NIC with a port suffix, so the
             // MAC alone is ambiguous; the zone's own port disambiguates it.
             const mac = (0, identity_1.parseMac)(observation.mac)?.mac ?? (0, identity_1.parseMac)(entry.txt.mac)?.mac;

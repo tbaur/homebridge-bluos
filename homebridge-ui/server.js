@@ -106,7 +106,8 @@ class BluOSUiServer extends HomebridgePluginUiServer {
    * extent it is allowed to be one. The host must be a private IPv4 address
    * (including CGNAT / Tailscale) or a local hostname, and the port must be one
    * BluOS actually uses — which is what stops it being a general port scanner
-   * run from the Homebridge host's network position.
+   * run from the Homebridge host's network position. A hostname must also
+   * resolve only to such addresses.
    */
   async handleProbe(payload) {
     const host = payload && typeof payload.host === 'string' ? payload.host.trim() : ''
@@ -114,7 +115,13 @@ class BluOSUiServer extends HomebridgePluginUiServer {
     if (!api.isValidHost(host)) {
       throw new RequestError('Enter a valid IP address or hostname.', { host })
     }
-    if (!api.isProbeableHost(host)) {
+    // Resolves a hostname too, so a name that looks local but answers with a
+    // public address is refused like the address itself would be.
+    const problem = await api.checkProbeTarget(host)
+    if (problem === 'unresolved') {
+      throw new RequestError(`Could not find ${host} on the network.`, { host })
+    }
+    if (problem !== undefined) {
       throw new RequestError(
         'That address is outside your local network. The BluOS API is unauthenticated, '
         + 'so only private addresses and local names can be probed from here.',
@@ -162,7 +169,10 @@ class BluOSUiServer extends HomebridgePluginUiServer {
    * battery pack is offered that sensor, because it is a reading rather than a
    * control. A player that reports a fixed output cannot take a slider at all,
    * which the page learns from `fixedVolume`. A player with no usable MAC is
-   * given a generated identity here, once, so that it stays stable from then on.
+   * given a generated identity here. This process keeps no state between
+   * requests, so the id is new on every discovery. The page matches such a
+   * player by address and keeps the id it was first saved with, which is what
+   * keeps that id stable.
    */
   describe(player) {
     const api = this.loadApi()

@@ -323,13 +323,11 @@ export class BluOSClient {
   }
 
   private async respectControlRate(endpoint: Endpoint): Promise<void> {
-    const key = formatEndpoint(endpoint.host, endpoint.port)
-    const last = this.lastControlRequest.get(key)
-    const elapsed = last === undefined ? Number.POSITIVE_INFINITY : this.now() - last
-    if (elapsed < CONTROL_RATE_LIMIT_MS) {
-      await this.sleep(CONTROL_RATE_LIMIT_MS - elapsed)
-    }
-    this.lastControlRequest.set(key, this.now())
+    await this.waitForSlot(
+      this.lastControlRequest,
+      formatEndpoint(endpoint.host, endpoint.port),
+      CONTROL_RATE_LIMIT_MS,
+    )
   }
 
   /**
@@ -337,12 +335,25 @@ export class BluOSClient {
    * the same resource on the same endpoint.
    */
   private async respectResourceGap(key: string): Promise<void> {
-    const last = this.lastResourceRequest.get(key)
-    const elapsed = last === undefined ? Number.POSITIVE_INFINITY : this.now() - last
-    if (elapsed < SAME_RESOURCE_MIN_GAP_MS) {
-      await this.sleep(SAME_RESOURCE_MIN_GAP_MS - elapsed)
+    await this.waitForSlot(this.lastResourceRequest, key, SAME_RESOURCE_MIN_GAP_MS)
+  }
+
+  /**
+   * Claim the next start time for a key, then wait until it arrives.
+   *
+   * The slot is recorded before the wait, not after it. Recording afterwards
+   * lets two callers that arrive inside one gap both read the same last start,
+   * sleep the same amount and fire together, which is exactly what the gap
+   * forbids. A discovery check and a poll can reach one endpoint that way.
+   */
+  private async waitForSlot(slots: Map<string, number>, key: string, gapMs: number): Promise<void> {
+    const now = this.now()
+    const last = slots.get(key)
+    const start = last === undefined ? now : Math.max(now, last + gapMs)
+    slots.set(key, start)
+    if (start > now) {
+      await this.sleep(start - now)
     }
-    this.lastResourceRequest.set(key, this.now())
   }
 
   /**

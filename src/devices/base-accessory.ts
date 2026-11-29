@@ -25,7 +25,11 @@
 import type { PlatformAccessory, Service } from 'homebridge'
 
 import type { WriteScope } from '../api/client'
-import { HOMEKIT_WRITE_BUDGET_MS, POLL_FAILURE_REWARN_MS } from '../settings'
+import {
+  HAP_SERVICE_COMMUNICATION_FAILURE,
+  HOMEKIT_WRITE_BUDGET_MS,
+  POLL_FAILURE_REWARN_MS,
+} from '../settings'
 import type {
   AccessoryContext,
   PlayerObservation,
@@ -34,12 +38,9 @@ import type {
 } from '../types'
 import { describeError, forDisplay, forLog, raceTimeout, TIMED_OUT } from '../utils'
 import type { AccessoryHost } from './host'
+import { requireService, type ServiceConstructor } from './services'
 
-/** A concrete HAP service class, such as `Service.Fanv2`. */
-export type ServiceConstructor = {
-  UUID: string
-  new (displayName?: string, subtype?: string): Service
-}
+export type { ServiceConstructor } from './services'
 
 /** Everything an accessory needs to attach itself to a restored accessory. */
 export interface AccessoryInit {
@@ -158,9 +159,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
    * Response, which is the honest answer before the first successful poll.
    */
   protected communicationFailure(): Error {
-    return new this.host.hap.HapStatusError(
-      this.host.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
-    )
+    return new this.host.hap.HapStatusError(HAP_SERVICE_COMMUNICATION_FAILURE)
   }
 
   /** Throw if this accessory has no observed state to report. */
@@ -260,11 +259,7 @@ export abstract class BaseAccessory implements RefreshableAccessory {
    * user's HomeKit room assignment, name and automations across a restart.
    */
   protected requireService(type: ServiceConstructor): Service {
-    // Matched by UUID against the restored service list rather than through
-    // `getService`, whose generic signature does not admit a concrete service
-    // subclass without a cast.
-    const existing = this.accessory.services.find((service) => service.UUID === type.UUID)
-    return existing ?? this.accessory.addService(new type(this.displayName))
+    return requireService(this.accessory, type, this.displayName)
   }
 
   /**

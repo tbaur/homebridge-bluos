@@ -35,18 +35,12 @@
  * that is now half way through restarting — which finds fewer boxes every time
  * and reports the ones it does find as failures.
  */
-import type { PlayerObservation, RefreshReason } from '../types';
-import { BaseAccessory, type AccessoryInit } from './base-accessory';
+import { RebootSwitch } from './reboot-switch';
 /** A restart button for the whole network. */
-export declare class RebootAllAccessory extends BaseAccessory {
-    private readonly service;
-    private resetTimer;
-    /** True from a press until the tile springs back. @see writeOn */
-    private rebooting;
-    constructor(init: AccessoryInit);
-    private writeOn;
-    /** Sweep for targets, then restart every one that is not already going down. */
-    private runWave;
+export declare class RebootAllAccessory extends RebootSwitch {
+    protected readonly pressLabel = "reboot all";
+    /** One wave: sweep for targets, then restart every one not already going down. */
+    protected press(): Promise<void>;
     /** Count at info, name every box at debug, before any request goes out. */
     private announce;
     /**
@@ -75,14 +69,6 @@ export declare class RebootAllAccessory extends BaseAccessory {
      */
     private isExcusedFailure;
     /**
-     * Spring the tile back to off, the way a real button returns.
-     *
-     * Clearing {@link rebooting} here rather than when the wave finishes keeps the
-     * reported value and the pushed value in step: HomeKit is told off at the same
-     * moment a read would start answering off.
-     */
-    private scheduleReset;
-    /**
      * Never marked unreachable.
      *
      * Overridden rather than left to the base class because this accessory has no
@@ -91,8 +77,4 @@ export declare class RebootAllAccessory extends BaseAccessory {
      * resolved when it is pressed rather than held here.
      */
     noteUnreachable(error: unknown): void;
-    /** Nothing to apply: this accessory is a button, not a reading. */
-    protected updateFromObservation(_observation: PlayerObservation, _reason: RefreshReason): void;
-    /** Never unavailable. @see noteUnreachable */
-    protected markUnavailable(): void;
 }

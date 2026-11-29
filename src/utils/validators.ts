@@ -441,11 +441,15 @@ function validateDevice(input: {
     reboot: device.reboot === true,
     volumePresets: validatePresets(device.volumePresets, label, warnings),
   }
-  if (typeof device.model === 'string' && device.model.trim().length > 0) {
-    resolved.model = forLog(device.model.trim())
+  // forDisplay rather than forLog: these become HomeKit's Manufacturer and Model,
+  // which HomeKit caps at 64 characters, not the 100 a log field allows.
+  const model = typeof device.model === 'string' ? forDisplay(device.model) : undefined
+  if (model !== undefined) {
+    resolved.model = model
   }
-  if (typeof device.brand === 'string' && device.brand.trim().length > 0) {
-    resolved.brand = forLog(device.brand.trim())
+  const brand = typeof device.brand === 'string' ? forDisplay(device.brand) : undefined
+  if (brand !== undefined) {
+    resolved.brand = brand
   }
   return resolved
 }

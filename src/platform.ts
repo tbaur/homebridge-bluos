@@ -48,15 +48,20 @@ import { DevicePoller } from './poller'
 import {
   CONTEXT_PERSIST_DELAY_MS,
   DEFAULT_BLUOS_PORT,
+  DEFAULT_BRAND,
+  DEFAULT_MODEL,
+  HAP_SERVICE_COMMUNICATION_FAILURE,
   PLATFORM_DEVICE_ID,
   PLATFORM_NAME,
   PLUGIN_NAME,
   REBOOT_GRACE_MS,
+  REDISCOVERY_MIN_INTERVAL_MS,
   UUID_PREFIX,
   readPluginVersion,
 } from './settings'
 import type {
   AccessoryContext,
+  DiscoveredPlayer,
   PlayerObservation,
   RefreshReason,
   ResolvedAccessory,
@@ -123,6 +128,18 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
 
   /** Addresses we have just asked to reboot, while silence from them is expected. */
   private readonly rebootGrace = new RebootGrace(REBOOT_GRACE_MS)
+
+  /**
+   * The most recent network sweep, shared by every player looking for its address.
+   *
+   * Without it each silent player ran its own browse and checked every zone on
+   * the network, every minute, for as long as it stayed silent.
+   */
+  private latestSweep: { startedAt: number; players: Promise<readonly DiscoveredPlayer[]> }
+    | undefined
+
+  /** When each player last asked for its address. @see findPlayer */
+  private readonly lastAddressLookup = new Map<string, number>()
 
   /** Accessories whose context changed since the cache was last written. */
   private readonly unsavedContext = new Set<PlatformAccessory>()
@@ -281,7 +298,9 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
 
     try {
-      for (const player of await this.discovery.discover(this.discoveryTimeoutSec)) {
+      // Always a fresh, complete sweep: this switch reaches players that are not
+      // configured, so a sweep that stopped at the configured ones would miss them.
+      for (const player of await this.startSweep({ complete: true })) {
         // Skipped by identity rather than by address: a configured player is
         // usually called something else in the BluOS app, and matching on the
         // address alone would list the same player twice under both names.
@@ -343,6 +362,45 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
    */
   isRebooting(host: string): boolean {
     return this.rebootGrace.isExpected(host)
+  }
+
+  /**
+   * Browse the network and check what answers, recording it for reuse.
+   *
+   * A sweep that is not `complete` stops once every configured player has
+   * answered. That is enough for any configured player looking up its address,
+   * which is the only use a recorded sweep is put to.
+   */
+  private startSweep(options: { complete: boolean }): Promise<readonly DiscoveredPlayer[]> {
+    const wanted = options.complete ? undefined : new Set(this.devices.map((device) => device.id))
+    const players = this.discovery.discover(
+      this.discoveryTimeoutSec,
+      wanted === undefined ? {} : { wanted },
+    )
+    this.latestSweep = { startedAt: Date.now(), players }
+    return players
+  }
+
+  /**
+   * Find a configured player's current address, sharing sweeps between players.
+   *
+   * A player is handed the latest sweep when it started after this player last
+   * asked, or within the last {@link REDISCOVERY_MIN_INTERVAL_MS} on a first ask,
+   * and joins it if it is still running. Otherwise it starts one, which the
+   * others then share. However many players are silent, the network sees about
+   * one sweep per interval, and no player is handed a sweep it has already seen.
+   */
+  private async findPlayer(deviceId: string): Promise<Endpoint | undefined> {
+    const now = Date.now()
+    const previous = this.lastAddressLookup.get(deviceId)
+    this.lastAddressLookup.set(deviceId, now)
+    const freshAfter = previous ?? now - REDISCOVERY_MIN_INTERVAL_MS
+    const latest = this.latestSweep
+    const players = latest !== undefined && latest.startedAt > freshAfter
+      ? await latest.players
+      : await this.startSweep({ complete: false })
+    const match = players.find((player) => player.id === deviceId)
+    return match === undefined ? undefined : { host: match.host, port: match.port }
   }
 
   /** Current address of a player, preferring the poller when it has one. */
@@ -608,8 +666,8 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       deviceId: accessory.deviceId,
       host: device?.host ?? '',
       port: device?.port ?? DEFAULT_BLUOS_PORT,
-      brand: device?.brand ?? 'BluOS',
-      model: device?.model ?? 'BluOS Player',
+      brand: device?.brand ?? DEFAULT_BRAND,
+      model: device?.model ?? DEFAULT_MODEL,
       serialNumber,
       adoptedLegacyUuid,
       sliderService: accessory.sliderService,
@@ -698,7 +756,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
         onUnreachable: (error) => {
           this.reportUnavailable(device.id, error)
         },
-        resolveEndpoint: async (deviceId) => this.discovery.resolveEndpoint(deviceId, this.discoveryTimeoutSec),
+        resolveEndpoint: async (deviceId) => this.findPlayer(deviceId),
         onEndpointChanged: (endpoint) => {
           this.rememberEndpoint(device.id, endpoint)
         },
@@ -727,7 +785,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       return
     }
     try {
-      const players = await this.discovery.discover(this.discoveryTimeoutSec)
+      const players = await this.startSweep({ complete: false })
       if (this.shuttingDown) {
         return
       }
@@ -781,20 +839,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
       this.rebootGrace.noteSilence(host)
       return
     }
-    for (const handler of this.handlers.get(deviceId) ?? []) {
-      // Guarded exactly like publish. This runs from inside the poll loop's catch
-      // block, so a throw here — a characteristic missing from a hand-edited
-      // cached accessory, a service another plugin removed — would escape as an
-      // unhandled rejection and end the Homebridge process.
-      try {
-        handler.noteUnreachable(error)
-      } catch (failure) {
-        this.log.debug(
-          `${forLog(handler.displayName)} could not be marked unavailable: `
-          + describeError(failure),
-        )
-      }
-    }
+    this.noteUnreachable(this.handlers.get(deviceId) ?? [], error)
   }
 
   /**
@@ -812,8 +857,27 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
     }
     const reason = new Error('the plugin configuration is not usable')
     for (const handlers of this.handlers.values()) {
-      for (const handler of handlers) {
-        handler.noteUnreachable(reason)
+      this.noteUnreachable(handlers, reason)
+    }
+  }
+
+  /**
+   * Tell each handler its player is unreachable, one at a time.
+   *
+   * Guarded per handler. A throw from one, such as a characteristic missing from
+   * a hand-edited cached accessory or a service another plugin removed, must not
+   * stop the rest being marked. From inside the poll loop it would also escape
+   * as an unhandled rejection and end the Homebridge process.
+   */
+  private noteUnreachable(handlers: readonly BaseAccessory[], error: unknown): void {
+    for (const handler of handlers) {
+      try {
+        handler.noteUnreachable(error)
+      } catch (failure) {
+        this.log.debug(
+          `${forLog(handler.displayName)} could not be marked unavailable: `
+          + describeError(failure),
+        )
       }
     }
   }
@@ -826,9 +890,7 @@ export class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHost {
    * Accessory Information is left alone so the tile keeps its name and model.
    */
   private markAccessoryUnavailable(accessory: PlatformAccessory): void {
-    const failure = new this.hap.HapStatusError(
-      this.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
-    )
+    const failure = new this.hap.HapStatusError(HAP_SERVICE_COMMUNICATION_FAILURE)
     for (const service of accessory.services) {
       if (service.UUID === this.hap.Service.AccessoryInformation.UUID) {
         continue

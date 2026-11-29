@@ -80,6 +80,7 @@ describe('the surface offered to the configuration UI', () => {
       'DOCUMENTED_BLUOS_PORTS',
       'MAX_DISCOVERY_TIMEOUT_SEC',
       'MIN_DISCOVERY_TIMEOUT_SEC',
+      'checkProbeTarget',
       'isProbeableHost',
       'isValidHost',
       'makeGeneratedPlayerId',

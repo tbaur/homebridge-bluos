@@ -60,6 +60,15 @@ class BluOSPlatform {
     launchSweep;
     /** Addresses we have just asked to reboot, while silence from them is expected. */
     rebootGrace = new utils_1.RebootGrace(settings_1.REBOOT_GRACE_MS);
+    /**
+     * The most recent network sweep, shared by every player looking for its address.
+     *
+     * Without it each silent player ran its own browse and checked every zone on
+     * the network, every minute, for as long as it stayed silent.
+     */
+    latestSweep;
+    /** When each player last asked for its address. @see findPlayer */
+    lastAddressLookup = new Map();
     /** Accessories whose context changed since the cache was last written. */
     unsavedContext = new Set();
     /** Pending cache write. @see persistContext */
@@ -203,7 +212,9 @@ class BluOSPlatform {
             add(this.endpointFor(device.id)?.host ?? device.host, device.name);
         }
         try {
-            for (const player of await this.discovery.discover(this.discoveryTimeoutSec)) {
+            // Always a fresh, complete sweep: this switch reaches players that are not
+            // configured, so a sweep that stopped at the configured ones would miss them.
+            for (const player of await this.startSweep({ complete: true })) {
                 // Skipped by identity rather than by address: a configured player is
                 // usually called something else in the BluOS app, and matching on the
                 // address alone would list the same player twice under both names.
@@ -260,6 +271,40 @@ class BluOSPlatform {
      */
     isRebooting(host) {
         return this.rebootGrace.isExpected(host);
+    }
+    /**
+     * Browse the network and check what answers, recording it for reuse.
+     *
+     * A sweep that is not `complete` stops once every configured player has
+     * answered. That is enough for any configured player looking up its address,
+     * which is the only use a recorded sweep is put to.
+     */
+    startSweep(options) {
+        const wanted = options.complete ? undefined : new Set(this.devices.map((device) => device.id));
+        const players = this.discovery.discover(this.discoveryTimeoutSec, wanted === undefined ? {} : { wanted });
+        this.latestSweep = { startedAt: Date.now(), players };
+        return players;
+    }
+    /**
+     * Find a configured player's current address, sharing sweeps between players.
+     *
+     * A player is handed the latest sweep when it started after this player last
+     * asked, or within the last {@link REDISCOVERY_MIN_INTERVAL_MS} on a first ask,
+     * and joins it if it is still running. Otherwise it starts one, which the
+     * others then share. However many players are silent, the network sees about
+     * one sweep per interval, and no player is handed a sweep it has already seen.
+     */
+    async findPlayer(deviceId) {
+        const now = Date.now();
+        const previous = this.lastAddressLookup.get(deviceId);
+        this.lastAddressLookup.set(deviceId, now);
+        const freshAfter = previous ?? now - settings_1.REDISCOVERY_MIN_INTERVAL_MS;
+        const latest = this.latestSweep;
+        const players = latest !== undefined && latest.startedAt > freshAfter
+            ? await latest.players
+            : await this.startSweep({ complete: false });
+        const match = players.find((player) => player.id === deviceId);
+        return match === undefined ? undefined : { host: match.host, port: match.port };
     }
     /** Current address of a player, preferring the poller when it has one. */
     hostOf(deviceId) {
@@ -479,8 +524,8 @@ class BluOSPlatform {
             deviceId: accessory.deviceId,
             host: device?.host ?? '',
             port: device?.port ?? settings_1.DEFAULT_BLUOS_PORT,
-            brand: device?.brand ?? 'BluOS',
-            model: device?.model ?? 'BluOS Player',
+            brand: device?.brand ?? settings_1.DEFAULT_BRAND,
+            model: device?.model ?? settings_1.DEFAULT_MODEL,
             serialNumber,
             adoptedLegacyUuid,
             sliderService: accessory.sliderService,
@@ -566,7 +611,7 @@ class BluOSPlatform {
                 onUnreachable: (error) => {
                     this.reportUnavailable(device.id, error);
                 },
-                resolveEndpoint: async (deviceId) => this.discovery.resolveEndpoint(deviceId, this.discoveryTimeoutSec),
+                resolveEndpoint: async (deviceId) => this.findPlayer(deviceId),
                 onEndpointChanged: (endpoint) => {
                     this.rememberEndpoint(device.id, endpoint);
                 },
@@ -591,7 +636,7 @@ class BluOSPlatform {
             return;
         }
         try {
-            const players = await this.discovery.discover(this.discoveryTimeoutSec);
+            const players = await this.startSweep({ complete: false });
             if (this.shuttingDown) {
                 return;
             }
@@ -642,19 +687,7 @@ class BluOSPlatform {
             this.rebootGrace.noteSilence(host);
             return;
         }
-        for (const handler of this.handlers.get(deviceId) ?? []) {
-            // Guarded exactly like publish. This runs from inside the poll loop's catch
-            // block, so a throw here — a characteristic missing from a hand-edited
-            // cached accessory, a service another plugin removed — would escape as an
-            // unhandled rejection and end the Homebridge process.
-            try {
-                handler.noteUnreachable(error);
-            }
-            catch (failure) {
-                this.log.debug(`${(0, utils_1.forLog)(handler.displayName)} could not be marked unavailable: `
-                    + (0, utils_1.describeError)(failure));
-            }
-        }
+        this.noteUnreachable(this.handlers.get(deviceId) ?? [], error);
     }
     /**
      * Put every cached accessory into No Response.
@@ -671,8 +704,25 @@ class BluOSPlatform {
         }
         const reason = new Error('the plugin configuration is not usable');
         for (const handlers of this.handlers.values()) {
-            for (const handler of handlers) {
-                handler.noteUnreachable(reason);
+            this.noteUnreachable(handlers, reason);
+        }
+    }
+    /**
+     * Tell each handler its player is unreachable, one at a time.
+     *
+     * Guarded per handler. A throw from one, such as a characteristic missing from
+     * a hand-edited cached accessory or a service another plugin removed, must not
+     * stop the rest being marked. From inside the poll loop it would also escape
+     * as an unhandled rejection and end the Homebridge process.
+     */
+    noteUnreachable(handlers, error) {
+        for (const handler of handlers) {
+            try {
+                handler.noteUnreachable(error);
+            }
+            catch (failure) {
+                this.log.debug(`${(0, utils_1.forLog)(handler.displayName)} could not be marked unavailable: `
+                    + (0, utils_1.describeError)(failure));
             }
         }
     }
@@ -684,7 +734,7 @@ class BluOSPlatform {
      * Accessory Information is left alone so the tile keeps its name and model.
      */
     markAccessoryUnavailable(accessory) {
-        const failure = new this.hap.HapStatusError(this.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+        const failure = new this.hap.HapStatusError(settings_1.HAP_SERVICE_COMMUNICATION_FAILURE);
         for (const service of accessory.services) {
             if (service.UUID === this.hap.Service.AccessoryInformation.UUID) {
                 continue;

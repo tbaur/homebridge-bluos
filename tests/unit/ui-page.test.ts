@@ -184,7 +184,7 @@ async function load(config: unknown[], request?: jest.Mock): Promise<Page> {
     },
     players: () => byId('players'),
     names: () => byId('players').descendants()
-      .filter((node) => node.attributes.get('maxlength') === '64')
+      .filter((node) => node.attributes.get('aria-label') === 'Player name')
       .map((node) => node.value),
     savePluginConfig: homebridge.savePluginConfig,
     showSpinner: homebridge.showSpinner,
@@ -593,6 +593,83 @@ describe('the settings page', () => {
     // Discovered but not yet chosen, so the configured player is all that saves.
     expect(page.byId('summary').textContent).toBe('1 player(s), 3 HomeKit accessory(s).')
     expect(page.toast.success).toHaveBeenCalledWith('Found 1 zone(s).', 'Discovery complete')
+  })
+
+  it('badges a configured player that did not answer this discovery', async () => {
+    // Configured players start out neither online nor offline, and used to keep
+    // that state through a discovery that did not find them.
+    const request = jest.fn().mockResolvedValue({ players: [] })
+    const page = await load([configured], request)
+
+    page.byId('discover').fire('click')
+    await settle()
+
+    const badges = page.players().descendants()
+      .filter((node) => node.tagName === 'span' && node.textContent === 'not found')
+    expect(badges).toHaveLength(1)
+  })
+
+  describe('a player that reports no MAC address', () => {
+    /** What the server sends for it: a freshly generated id, every time. */
+    const macless = (id: string) => ({
+      id,
+      name: 'Zone One',
+      host: '192.168.1.14',
+      port: 11_000,
+      brand: 'BluOS',
+      model: 'BluOS Player',
+      firmware: '',
+      fixedVolume: false,
+      hasBattery: false,
+      derivedIdentity: true,
+      suggested: { volumeSlider: false, mute: false, battery: false, reboot: false },
+    })
+
+    it('is listed once however often discovery runs, under its first id', async () => {
+      const request = jest.fn()
+        .mockResolvedValueOnce({ players: [macless('gen-00000000-0000-0000-0000-000000000001')] })
+        .mockResolvedValueOnce({ players: [macless('gen-00000000-0000-0000-0000-000000000002')] })
+      const page = await load([], request)
+
+      page.byId('discover').fire('click')
+      await settle()
+      page.byId('discover').fire('click')
+      await settle()
+
+      expect(page.names()).toEqual(['Zone One'])
+      const badges = page.players().descendants()
+        .filter((node) => node.tagName === 'span' && node.textContent === 'not found')
+      expect(badges).toEqual([])
+    })
+
+    it('keeps the id it was configured with, which its accessories are keyed on', async () => {
+      const saved = {
+        id: 'gen-00000000-0000-0000-0000-000000000001',
+        name: 'Zone One',
+        host: '192.168.1.14',
+        port: 11_000,
+        volumeSlider: true,
+      }
+      const request = jest.fn().mockResolvedValue({
+        players: [macless('gen-00000000-0000-0000-0000-000000000009')],
+      })
+      const page = await load([{ ...configured, devices: [saved] }], request)
+
+      page.byId('discover').fire('click')
+      await settle()
+
+      expect(page.names()).toEqual(['Zone One'])
+      const device = await saveOne(page)
+      expect(device.id).toBe('gen-00000000-0000-0000-0000-000000000001')
+    })
+  })
+
+  it('caps a preset name at the length the plugin accepts', async () => {
+    const page = await load([configured])
+
+    const presetName = page.players().descendants()
+      .find((node) => node.attributes.get('aria-label') === 'Preset name')
+    expect(presetName?.attributes.get('maxlength')).toBe('64')
   })
 
   it('explains a failed discovery instead of leaving the page silent', async () => {

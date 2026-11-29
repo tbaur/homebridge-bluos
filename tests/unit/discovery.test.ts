@@ -676,6 +676,98 @@ describe('BluOSDiscovery', () => {
       await expect(discoverNow(test.instance)).resolves.toEqual([])
       expect(session.queries).toEqual([])
     })
+
+    it('drops the checks already in flight when it is cancelled', async () => {
+      // Each check can otherwise hold a shutdown for the full status timeout.
+      const session = new FakeMdns(twoZoneChassis)
+      const test = discovery(session, {})
+      const signals: AbortSignal[] = []
+      test.readSyncStatus.mockImplementation(async (_endpoint, signal?: AbortSignal) => {
+        if (signal !== undefined) {
+          signals.push(signal)
+        }
+        return new Promise<PlayerObservation>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(new Error('request aborted'))
+          })
+        })
+      })
+
+      const pending = test.instance.discover(1)
+      await jest.advanceTimersByTimeAsync(1_050)
+      expect(signals).toHaveLength(2)
+      test.instance.cancelAll()
+
+      await expect(pending).resolves.toEqual([])
+      expect(signals.every((signal) => signal.aborted)).toBe(true)
+    })
+  })
+
+  describe('looking for particular players', () => {
+    /** Eight players, each on its own box, each advertising its MAC. */
+    const fleet = Array.from({ length: 8 }, (_unused, index) => {
+      const n = index + 1
+      return {
+        instance: `Player ${n}._musc._tcp.local`,
+        target: `player-${n}.local`,
+        host: `192.168.1.${20 + n}`,
+        mac: `90:56:82:00:00:0${n}`,
+      }
+    })
+    const fleetPackets = [{
+      remote: { address: '192.168.1.21' },
+      packet: {
+        answers: fleet.map((player) => ptr('_musc._tcp.local', player.instance)),
+        additionals: fleet.flatMap((player) => [
+          srv(player.instance, player.target, 11_000),
+          txt(player.instance, [`mac=${player.mac.replace(/:/g, '')}`]),
+          a(player.target, player.host),
+        ]),
+      },
+    }]
+    const bodies = Object.fromEntries(fleet.map((player, index) => [
+      `${player.host}:11000`,
+      `<SyncStatus etag="1" name="Player ${index + 1}" volume="10" mac="${player.mac}"/>`,
+    ]))
+    const last = fleet[7]!
+
+    it('checks the wanted player first and stops once it has answered', async () => {
+      const test = discovery(new FakeMdns(fleetPackets), bodies)
+
+      const pending = test.instance.discover(1, { wanted: new Set([`${last.mac}:11000`]) })
+      await jest.advanceTimersByTimeAsync(1_050)
+      const players = await pending
+
+      expect(test.asked[0]).toBe(`${last.host}:11000`)
+      expect(test.asked.length).toBeLessThan(fleet.length)
+      expect(players.map((player) => player.id)).toContain(`${last.mac}:11000`)
+    })
+
+    it('checks everything when nothing in particular is wanted', async () => {
+      const test = discovery(new FakeMdns(fleetPackets), bodies)
+
+      const players = await discoverNow(test.instance)
+
+      expect(test.asked).toHaveLength(fleet.length)
+      expect(players).toHaveLength(fleet.length)
+    })
+
+    it('keeps checking when the wanted player advertises no MAC of its own', async () => {
+      // A secondary zone omits the MAC from its TXT record, so nothing about the
+      // advertisement can rule a candidate out.
+      const test = discovery(new FakeMdns(twoZoneChassis), {
+        '192.168.1.11:11000': SYNC_STATUS_CI_S2_ZONE_ONE,
+        '192.168.1.11:11010': SYNC_STATUS_CI_S2_ZONE_TWO,
+      })
+
+      const pending = test.instance.discover(1, {
+        wanted: new Set(['90:56:82:00:00:02:11010']),
+      })
+      await jest.advanceTimersByTimeAsync(1_050)
+      const players = await pending
+
+      expect(players.map((player) => player.id)).toContain('90:56:82:00:00:02:11010')
+    })
   })
 
   describe('probe', () => {
