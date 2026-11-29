@@ -103,11 +103,11 @@ jobs:
         node-version: '24.x'
         cache: 'npm'
     - run: npm ci
-    # Fails the PR. Branch protection does not require this check, so the publish
-    # job in release.yml runs the same audit and is what actually stops a release.
-    # The runtime surface is deliberately two packages, multicast-dns for
-    # discovery and the Homebridge UI utils for the settings page, so an advisory
-    # here is both rare and worth stopping for.
+    # A required check, so it blocks the merge. The publish job in release.yml
+    # runs the same audit again, for an advisory published after the merge. The
+    # runtime surface is deliberately two packages, multicast-dns for discovery
+    # and the Homebridge UI utils for the settings page, so an advisory here is
+    # both rare and worth stopping for.
     - name: Audit runtime dependencies
       run: npm audit --omit=dev --audit-level=moderate
     # Dev dependencies are the real surface (and the reason the overrides in

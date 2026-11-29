@@ -32,9 +32,9 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
     groups:
-      # Batch only low-risk patch/minor development updates so they stay
-      # auto-mergeable. Major bumps (e.g. eslint, jest, typescript, homebridge
-      # types) are left out of the group so each arrives as its own PR.
+      # Batch only low-risk patch/minor development updates, so one PR carries
+      # them. Major bumps (e.g. eslint, jest, typescript, homebridge types) are
+      # left out of the group so each arrives as its own PR and gets read.
       dev-dependencies:
         dependency-type: "development"
         update-types:

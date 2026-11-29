@@ -27,7 +27,7 @@ gh api -X POST repos/tbaur/homebridge-bluos/actions/runs/<RUN_ID>/approve
 
 - Approve each run id that the list returns. A Release PR usually has two.
 - The approval does not stick. It is needed on every release, and again whenever release-please updates an open Release PR.
-- **Merging without approving turns the runs red.** They finalise as `failure` with zero jobs and no logs. That means nobody approved them, not that anything broke.
+- **A Release PR cannot merge until they pass.** They are required checks, so an unapproved Release PR stays blocked. If its runs ever show `failure` with zero jobs and no logs, nobody approved them in time; approve the new ones, nothing broke.
 
 The only way to remove this step is to author the Release PR as a different identity, which needs a GitHub App or a PAT. Neither is set up here, and approving each release is cheaper.
 
@@ -62,7 +62,8 @@ Dependabot titles runtime bumps `fix:` and development bumps `chore:` (see `.git
 
 - **Publishing** uses npm Trusted Publishing (OIDC), so there is no `NPM_TOKEN`. The package is linked on npmjs.com to this repo's `release.yml`, under Settings → Trusted Publisher. This is not reconfigured per release.
 - **Actions may create pull requests** (Settings → Actions → General → Workflow permissions). Without it, release-please writes the branch but cannot open the PR.
-- **`main` is protected:** a PR is required (0 approvals), force-pushes and deletions are blocked, and no status check is a hard gate. Tests run on the PR. OSV-Scanner runs on the PR and on every push to `main`, so a fixed alert closes on merge. Release also starts on a push to `main`. Because no check is required, a red PR can still be merged, so the `publish` job re-runs the runtime `npm audit`, build, lint and test before `npm publish`. Nothing ships untested, and nothing ships with a moderate or worse runtime advisory.
+- **`main` is protected** by the `main` ruleset, which matches the other Homebridge plugin repos: a PR is required (0 approvals), squash is the only merge method, force-pushes and deletions are blocked, and nobody can bypass it. These checks must pass before a PR can merge: `test (22.x)`, `test (24.x)`, `test (26.x)`, `security` and `scan-pr / osv-scan`. They are tied to GitHub Actions, so no other app can satisfy them. Branches do not have to be up to date with `main`, so a Release PR does not need updating each time `main` moves. Squash commits take the PR title as their subject and have an empty body, which is what release-please reads.
+- **The publish job checks again.** It re-runs the runtime `npm audit`, build, lint and test before `npm publish`, for anything that changed between the merge and the release, such as an advisory published in between.
 
 ## Notes
 
