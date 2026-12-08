@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/tbaur/homebridge-bluos/compare/v2.0.6...v2.1.0) (2026-12-08)
+
+
+### Features
+
+* log a clearer startup and each change made outside HomeKit ([#80](https://github.com/tbaur/homebridge-bluos/issues/80)) ([9776ac4](https://github.com/tbaur/homebridge-bluos/commit/9776ac4d8ab752c571f7e9112cd78b63a8e8f812))
+
 ## [2.0.6](https://github.com/tbaur/homebridge-bluos/compare/v2.0.5...v2.0.6) (2026-11-29)
 
 
