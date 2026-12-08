@@ -25,7 +25,7 @@ import type { CharacteristicValue, Service } from 'homebridge'
 
 import type { PlayerObservation, RefreshReason } from '../types'
 import { forLog } from '../utils'
-import { BaseAccessory, type AccessoryInit } from './base-accessory'
+import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory'
 import { attachHostedBattery, PlayerBattery } from './player-battery'
 
 /** A mute switch for one player. */
@@ -89,6 +89,15 @@ export class MuteAccessory extends BaseAccessory {
     this.muted = observation.muted
     this.service.updateCharacteristic(this.host.hap.Characteristic.On, observation.muted)
     this.battery?.apply(observation)
+  }
+
+  /** `ON` means muted, as the switch does. */
+  protected override describeState(observation: PlayerObservation): LoggedState {
+    const value = observation.muted ? 'ON' : 'OFF'
+    return {
+      value,
+      ...(this.battery?.stateLine(value, [], observation) ?? { detail: [], changeKey: value }),
+    }
   }
 
   protected override markUnavailable(): void {

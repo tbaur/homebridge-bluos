@@ -17,7 +17,7 @@
  * re-asserts the real state.
  */
 import type { PlayerObservation, RefreshReason } from '../types';
-import { BaseAccessory, type AccessoryInit } from './base-accessory';
+import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory';
 /** A one-level volume switch for one player. */
 export declare class VolumePresetAccessory extends BaseAccessory {
     private readonly service;
@@ -28,5 +28,14 @@ export declare class VolumePresetAccessory extends BaseAccessory {
     private readOn;
     private writeOn;
     protected updateFromObservation(observation: PlayerObservation, _reason: RefreshReason): void;
+    /**
+     * `ON` while the player sits at this preset's level, with the level it is at.
+     *
+     * Judged on the value alone, so turning a knob past the preset writes a line
+     * as it arrives and one as it leaves, not one per step.
+     */
+    protected describeState(observation: PlayerObservation): LoggedState;
+    /** True while the player sits at this preset's level and can be heard at it. */
+    private isApplied;
     protected markUnavailable(): void;
 }

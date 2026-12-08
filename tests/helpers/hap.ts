@@ -337,6 +337,7 @@ export function harness(overrides: {
     adoptWriteResult: (_deviceId: string, result: VolumeResult) => {
       adopted.push(result)
     },
+    trackWrite: async (_deviceId: string, work: () => Promise<void>) => work(),
     persistContext: (target?: PlatformAccessory) => {
       persisted += 1
       persistedAccessories.push(target)

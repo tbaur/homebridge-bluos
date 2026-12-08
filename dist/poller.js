@@ -23,6 +23,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DevicePoller = void 0;
+const identity_1 = require("./api/identity");
 const settings_1 = require("./settings");
 const utils_1 = require("./utils");
 /**
@@ -50,6 +51,8 @@ class DevicePoller {
     etag;
     /** Incremented by every local write, to invalidate responses that predate it. */
     generation = 0;
+    /** HomeKit writes to this zone that have started and not yet settled. @see beginWrite */
+    writesInFlight = 0;
     consecutiveFailures = 0;
     /**
      * When the last address lookup started, on the monotonic clock. Minus
@@ -77,7 +80,9 @@ class DevicePoller {
         if (endpoint.host === this.currentEndpoint.host && endpoint.port === this.currentEndpoint.port) {
             return;
         }
-        this.options.log.info(`${(0, utils_1.forLog)(this.options.displayName)} moved to ${endpoint.host}:${endpoint.port}`);
+        this.options.log.info(`${(0, utils_1.forLog)(this.options.displayName)} moved `
+            + `${(0, identity_1.formatEndpoint)(this.currentEndpoint.host, this.currentEndpoint.port)} → `
+            + (0, identity_1.formatEndpoint)(endpoint.host, endpoint.port));
         this.currentEndpoint = endpoint;
         this.etag = undefined;
         this.options.onEndpointChanged?.(endpoint);
@@ -151,6 +156,25 @@ class DevicePoller {
         this.interrupt();
     }
     /**
+     * Note that a HomeKit write to this zone has started. Call what it returns when
+     * the write settles, whether it succeeded or not.
+     *
+     * Readings that arrive in between are reported as `post-set` rather than
+     * `poll`. The player often applies a write before its answer reaches us, so
+     * such a reading already shows the new state, and reported as `poll` it would
+     * be logged as a change made outside HomeKit.
+     */
+    beginWrite() {
+        this.writesInFlight += 1;
+        let ended = false;
+        return () => {
+            if (!ended) {
+                ended = true;
+                this.writesInFlight -= 1;
+            }
+        };
+    }
+    /**
      * Drop the request in flight and start a plain read.
      *
      * Used after a reboot: the long-poll is aimed at a box that is already going
@@ -188,7 +212,7 @@ class DevicePoller {
                 this.consecutiveFailures = 0;
                 this.etag = observation.etag;
                 this.observation = observation;
-                this.options.onObservation(observation, first ? 'startup' : 'poll');
+                this.options.onObservation(observation, this.reasonFor(first));
                 first = false;
                 if (observation.etag === undefined) {
                     // Nothing to long-poll with, so the next read would be another plain
@@ -209,6 +233,13 @@ class DevicePoller {
                 await this.handleFailure(error);
             }
         }
+    }
+    /** Why an accepted reading arrived. @see RefreshReason */
+    reasonFor(first) {
+        if (first) {
+            return 'startup';
+        }
+        return this.writesInFlight > 0 ? 'post-set' : 'poll';
     }
     /**
      * Read this zone once, long-polling when there is a token to poll with.
