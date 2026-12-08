@@ -208,6 +208,35 @@ describe('VolumeAccessory', () => {
       expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 40, { tellSlaves: false })
     })
 
+    it('publishes only the level it set, not the level the unmute restored on the way', async () => {
+      // Publishing the unmute would show the remembered level, 72 here, for a
+      // moment before the 40 that was asked for.
+      const test = harness({
+        observation: observation({ muted: true, volume: 0, muteVolume: 72 }),
+        muteResult: { level: 72, fixedVolume: false, muted: false },
+      })
+      new VolumeAccessory(test)
+
+      await written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(40))
+
+      expect(test.adopted.map((result) => result.level)).toEqual([40])
+    })
+
+    it('still publishes the unmute when the level after it fails', async () => {
+      const test = harness({
+        observation: observation({ muted: true, volume: 0, muteVolume: 72 }),
+        muteResult: { level: 72, fixedVolume: false, muted: false },
+      })
+      new VolumeAccessory(test)
+      test.client.setVolume.mockRejectedValueOnce(new Error('connect ETIMEDOUT'))
+
+      await expect(written(test.service('Fanv2').getCharacteristic('RotationSpeed').write(40)))
+        .rejects.toBeDefined()
+
+      // The room is unmuted at 72 whatever HomeKit asked for, so HomeKit is told.
+      expect(test.adopted).toEqual([{ level: 72, fixedVolume: false, muted: false }])
+    })
+
     it('moves the whole group when the zone leads one', async () => {
       // While a group exists, the leader's tile is the group's control, which is
       // what the BluOS app does with the same slider.

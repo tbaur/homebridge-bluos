@@ -12,7 +12,12 @@
 
 import type { BluOSClient, Endpoint } from '../../src/api/client'
 import { DevicePoller } from '../../src/poller'
-import { PLAIN_POLL_INTERVAL_MS, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_MAX_MS } from '../../src/settings'
+import {
+  PLAIN_POLL_INTERVAL_MS,
+  POLL_BACKOFF_BASE_MS,
+  POLL_BACKOFF_MAX_MS,
+  STALE_SNAPSHOT_WINDOW_MS,
+} from '../../src/settings'
 import type { PlayerObservation, RefreshReason } from '../../src/types'
 import { raceTimeout, TIMED_OUT } from '../../src/utils/timing'
 import { fakeLogger, observation } from '../helpers/hap'
@@ -178,9 +183,11 @@ describe('DevicePoller', () => {
 
   describe('a reading taken while a HomeKit write is in flight', () => {
     // The player often applies a write before answering it, so a long-poll can
-    // wake with the new state first. Labelled a poll, that reading is logged as
-    // a change made outside HomeKit, right after the write logged itself.
-    it('is labelled post-set rather than poll', async () => {
+    // wake with the new state first. Published at once, a reading like that can
+    // also be from before the write, or from a step part-way through it, and
+    // spring the tile back. Labelled a poll, it would be logged as a change made
+    // outside HomeKit, right after the write logged itself.
+    it('is held back until the write settles, then published as post-set', async () => {
       const held = deferred<PlayerObservation>()
       const test = setup([
         async () => observation({ volume: 60, etag: '95' }),
@@ -192,10 +199,52 @@ describe('DevicePoller', () => {
       const end = test.poller.beginWrite()
       held.resolve(observation({ volume: 40, etag: '96' }))
       await flush()
+      const whileWriting = test.observations.length
       end()
       await test.stop()
 
+      expect(whileWriting).toBe(1)
       expect(test.observations.map((entry) => entry.reason)).toEqual(['startup', 'post-set'])
+      expect(test.observations[1]?.observation.volume).toBe(40)
+    })
+
+    it('is dropped when a write result arrived after it', async () => {
+      // The result is newer, and the reading may be from before the write.
+      const held = deferred<PlayerObservation>()
+      const test = setup([
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => held.promise,
+      ])
+      test.poller.start()
+      await flush()
+
+      const end = test.poller.beginWrite()
+      held.resolve(observation({ volume: 60, etag: '96' }))
+      await flush()
+      test.poller.adoptWriteResult({ level: 90, fixedVolume: false, muted: false })
+      end()
+      await test.stop()
+
+      expect(test.observations.map((entry) => entry.observation.volume)).toEqual([60, 90])
+    })
+
+    it('is published when the write ends without a result, so HomeKit still hears the player', async () => {
+      const held = deferred<PlayerObservation>()
+      const test = setup([
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => held.promise,
+      ])
+      test.poller.start()
+      await flush()
+
+      const end = test.poller.beginWrite()
+      held.resolve(observation({ volume: 70, etag: '96' }))
+      await flush()
+      // The write failed: no result was adopted.
+      end()
+      await test.stop()
+
+      expect(test.observations.map((entry) => entry.observation.volume)).toEqual([60, 70])
     })
 
     it('is labelled a poll again once every write has settled', async () => {
@@ -285,6 +334,30 @@ describe('DevicePoller', () => {
       expect(volumes).not.toContain(60)
       expect(test.observations.some((entry) => entry.reason === 'post-set')).toBe(true)
       expect(test.log.calls.some((line) => line.includes('crossed a write'))).toBe(true)
+      // Re-read with a long poll from the discarded response's etag, not a plain read.
+      expect(test.reads).toHaveLength(1)
+      expect(test.polls[0]?.etag).toBe('95')
+    })
+
+    it('drops a stale snapshot that follows a response which crossed a write', async () => {
+      // The crossed response is discarded but is newer than what the poller had,
+      // so the state before it must not be let back in by the poll that follows.
+      const crossing = deferred<PlayerObservation>()
+      const test = setup([
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => crossing.promise,
+        async () => observation({ volume: 60, etag: '95' }),
+      ])
+      test.poller.start()
+      await flush()
+
+      test.poller.adoptWriteResult({ level: 90, fixedVolume: false, muted: false })
+      crossing.resolve(observation({ volume: 90, etag: '96' }))
+      await flush()
+      await test.stop()
+
+      expect(test.observations.map((entry) => entry.observation.volume)).toEqual([60, 90])
+      expect(test.polls.map((poll) => poll.etag)).toEqual(['95', '96', '96'])
     })
 
     it('publishes the write result immediately, since the player clamps it', async () => {
@@ -346,7 +419,7 @@ describe('DevicePoller', () => {
       expect(last?.muteVolume).toBe(60)
     })
 
-    it('drops the etag after a write, since a /Volume etag is not a /SyncStatus one', async () => {
+    it('long-polls from the last /SyncStatus etag after a write, not a plain read', async () => {
       const test = setup([
         async () => observation({ etag: '95' }),
         async () => observation({ etag: '96' }),
@@ -359,9 +432,11 @@ describe('DevicePoller', () => {
       await flush()
       await test.stop()
 
-      // The next cycle is a plain read, not a poll with a borrowed token.
-      expect(test.reads.length).toBeGreaterThan(1)
-      expect(test.polls.length).toBe(pollsBefore)
+      // The poll that the write dropped is replaced by another long poll from the
+      // same /SyncStatus token. A /Volume response carries no token it could use.
+      expect(test.reads).toHaveLength(1)
+      expect(test.polls).toHaveLength(pollsBefore + 1)
+      expect(test.polls.at(-1)?.etag).toBe('96')
     })
 
     it('does not count its own cancelled poll as a failure', async () => {
@@ -387,21 +462,153 @@ describe('DevicePoller', () => {
       expect(test.log.calls.some((line) => line.includes('poll failed'))).toBe(false)
     })
 
-    it('forces a plain read after adopting a write result', async () => {
-      const test = setup([
-        async () => observation({ etag: '95' }),
-        async () => observation({ etag: '96' }),
-      ])
-      test.poller.start()
-      await flush()
+    it('does not spring back when a plain read would still get the state from before a write', async () => {
+      // Measured on a NAD CI S2: right after a volume write, a plain read returned
+      // the old level with the old etag, while a long poll from the old etag woke
+      // with the new level. Here every plain read answers with the old state, as
+      // the player can, and only the long poll knows about the write.
+      const log = fakeLogger()
+      const requests: string[] = []
+      const observations: { volume: number | undefined; reason: RefreshReason }[] = []
+      const parked: (() => void)[] = []
+      const park = async (signal?: AbortSignal): Promise<PlayerObservation> => (
+        new Promise<PlayerObservation>((_resolve, reject) => {
+          const release = (): void => reject(new Error('request released'))
+          signal?.addEventListener('abort', release, { once: true })
+          parked.push(release)
+        })
+      )
+      let polls = 0
+      const client = {
+        readSyncStatus: jest.fn(async () => {
+          requests.push('read')
+          return observation({ volume: 60, etag: '95' })
+        }),
+        pollSyncStatus: jest.fn(async (_endpoint: Endpoint, etag: string, signal?: AbortSignal) => {
+          requests.push(`poll ${etag}`)
+          polls += 1
+          // The first poll holds until the write drops it; after that, a poll
+          // from the old etag answers with the new state.
+          if (polls > 1 && etag === '95') {
+            return observation({ volume: 90, etag: '96' })
+          }
+          return park(signal)
+        }),
+      } as unknown as BluOSClient
+      const poller = new DevicePoller({
+        log,
+        client,
+        deviceId: '90:56:82:00:00:02:11000',
+        displayName: 'Zone One',
+        endpoint: { host: '192.168.1.11', port: 11_000 },
+        onObservation: (next, reason) => {
+          observations.push({ volume: next.volume, reason })
+        },
+        onUnreachable: () => undefined,
+        resolveEndpoint: async () => undefined,
+      })
 
-      // A /Volume etag is not a /SyncStatus etag, so the next read has to be a
-      // plain one rather than a long poll against a token from another resource.
-      test.poller.adoptWriteResult({ level: 30, fixedVolume: false, muted: false })
+      poller.start()
+      await flush()
+      poller.adoptWriteResult({ level: 90, fixedVolume: false, muted: false })
+      await flush()
+      const stopping = poller.stop()
+      for (const release of parked.splice(0)) {
+        release()
+      }
+      await stopping
+
+      expect(requests).toEqual(['read', 'poll 95', 'poll 95', 'poll 96'])
+      expect(observations).toEqual([
+        { volume: 60, reason: 'startup' },
+        { volume: 90, reason: 'post-set' },
+        { volume: 90, reason: 'poll' },
+      ])
+    })
+  })
+
+  describe('a stale snapshot after a change', () => {
+    // A player can answer the request that follows a change with the state it
+    // just left, etag included. The poller sends that request as soon as the
+    // change arrives, so the old state would otherwise flash back for a second.
+    it('discards a reading that brings back the etag it was just replaced by', async () => {
+      const test = setup([
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => observation({ volume: 70, etag: '96' }),
+        async () => observation({ volume: 60, etag: '95' }),
+      ])
+
+      test.poller.start()
       await flush()
       await test.stop()
 
-      expect(test.reads.length).toBeGreaterThan(1)
+      expect(test.observations.map((entry) => entry.observation.volume)).toEqual([60, 70])
+      // The next poll goes on from the newer token, so it holds rather than
+      // answering with the snapshot again.
+      expect(test.polls.map((poll) => poll.etag)).toEqual(['95', '96', '96'])
+      expect(test.log.calls.some((line) => line.includes('the state it just left'))).toBe(true)
+    })
+
+    it('discards it only once, since an etag can legitimately come back', async () => {
+      // Etags are opaque. A player that derived them from its state would repeat
+      // one when the state went back, and that change must still arrive.
+      const test = setup([
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => observation({ volume: 70, etag: '96' }),
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => observation({ volume: 60, etag: '95' }),
+      ])
+
+      test.poller.start()
+      await flush()
+      await test.stop()
+
+      expect(test.observations.map((entry) => entry.observation.volume)).toEqual([60, 70, 60])
+    })
+
+    it('accepts the old etag once the window has passed', async () => {
+      let now = 1_000
+      const clock = jest.spyOn(performance, 'now').mockImplementation(() => now)
+      try {
+        const late = deferred<PlayerObservation>()
+        const test = setup([
+          async () => observation({ volume: 60, etag: '95' }),
+          async () => observation({ volume: 70, etag: '96' }),
+          async () => late.promise,
+        ])
+        test.poller.start()
+        await flush()
+
+        now += STALE_SNAPSHOT_WINDOW_MS
+        late.resolve(observation({ volume: 60, etag: '95' }))
+        await flush()
+        await test.stop()
+
+        expect(test.observations.map((entry) => entry.observation.volume)).toEqual([60, 70, 60])
+      } finally {
+        clock.mockRestore()
+      }
+    })
+
+    it('starts afresh after a failure, when a restarted player may reuse its etags', async () => {
+      jest.useFakeTimers()
+      try {
+        const test = setup([
+          async () => observation({ volume: 60, etag: '95' }),
+          async () => observation({ volume: 70, etag: '96' }),
+          async () => {
+            throw new Error('ECONNRESET')
+          },
+          async () => observation({ volume: 60, etag: '95' }),
+        ])
+        test.poller.start()
+        await jest.advanceTimersByTimeAsync(POLL_BACKOFF_BASE_MS * 2)
+        await test.stop()
+
+        expect(test.observations.map((entry) => entry.observation.volume)).toEqual([60, 70, 60])
+      } finally {
+        jest.useRealTimers()
+      }
     })
   })
 

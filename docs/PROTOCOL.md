@@ -60,6 +60,9 @@ A recorded response from a NAD C658, complete apart from line wrapping. The wire
 - With a **stale** etag, the same request answered in **44 ms**
 - Held **per zone, not per chassis**: changing zone one's volume did not wake zone two's poll, so a multi-zone chassis needs one poll per zone
 - A control call on a separate TCP connection completes normally while a poll is being held, so writes need not interrupt reads
+- Right after a change, the player can answer one more request with the state from **before** it, etag included. After a volume write on a CI S2, a long poll from the old etag woke **25 ms** later with the new level, and a plain read sent 1 ms after that still returned the old level and the old etag
+
+The plugin re-reads after a write with a long poll from the last `/SyncStatus` etag rather than a plain read, because that poll only answers once the player reports the write. Only a poller holding no etag, such as one recovering from a failed poll, reads plainly. Readings that arrive while a write is in flight are held back until it settles, and the latest is published only if no write result replaced it. The poll that follows any change can meet the same stale state, so a reading that brings back the etag it was just replaced by, within two seconds, is discarded once.
 
 The plugin uses `timeout=100`. The specification recommends 180 s for `/SyncStatus` and forbids anything under 10 s. 100 s stays inside that envelope while halving the worst-case delay before an unplugged player's socket read times out. That timeout is how the plugin notices a silent disappearance, where the player stops answering without ever resetting the connection.
 

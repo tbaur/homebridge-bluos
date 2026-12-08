@@ -72,7 +72,7 @@ Name it with `options.rebootAllName`. It is the one accessory with no room of it
 
 **Answers HomeKit promptly.** A write returns inside HAP's patience window and finishes anything slower in the background, where the result still reaches HomeKit through the next poll.
 
-**No volume jumps.** The pair of writes HomeKit sends when a slider leaves zero is coalesced into one command. A generation counter stops a slider springing back when a set and a poll race.
+**No volume jumps.** The pair of writes HomeKit sends when a slider leaves zero is coalesced into one command. A slider does not spring back after a set: a poll that crossed the set is discarded, readings taken while it is in flight are held back, and the read after a set waits for the player to report it, since a plain read right after a set can still return the old level.
 
 **Honest state.** An accessory reports No Response until the player has actually been read, and again once it stops answering. It never shows a value it cannot confirm.
 

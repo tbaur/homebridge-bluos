@@ -25,6 +25,7 @@
 import type { PlatformAccessory, Service } from 'homebridge'
 
 import type { WriteScope } from '../api/client'
+import type { VolumeResult } from '../api/sync-status'
 import {
   HAP_SERVICE_COMMUNICATION_FAILURE,
   HOMEKIT_WRITE_BUDGET_MS,
@@ -84,6 +85,29 @@ export function describeSyncRole(observation: PlayerObservation): string | undef
       return 'group member'
     case 'standalone':
       return undefined
+  }
+}
+
+/**
+ * Set a level after an unmute, publishing the unmute only if the level fails.
+ *
+ * Unmuting restores the level the player remembered. Publishing that would show
+ * it in HomeKit for a moment before the level that was asked for. If the level
+ * write fails, the unmute still happened, so HomeKit has to hear about it.
+ */
+export async function setVolumeAfterUnmute(
+  host: AccessoryHost,
+  deviceId: string,
+  unmuted: VolumeResult | undefined,
+  setVolume: () => Promise<VolumeResult>,
+): Promise<VolumeResult> {
+  try {
+    return await setVolume()
+  } catch (error) {
+    if (unmuted !== undefined) {
+      host.adoptWriteResult(deviceId, unmuted)
+    }
+    throw error
   }
 }
 

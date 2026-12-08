@@ -22,7 +22,12 @@ import type { CharacteristicValue, Service } from 'homebridge'
 import { VOLUME_MIN } from '../settings'
 import type { PlayerObservation, RefreshReason } from '../types'
 import { forLog } from '../utils'
-import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory'
+import {
+  BaseAccessory,
+  setVolumeAfterUnmute,
+  type AccessoryInit,
+  type LoggedState,
+} from './base-accessory'
 
 /** A one-level volume switch for one player. */
 export class VolumePresetAccessory extends BaseAccessory {
@@ -68,13 +73,12 @@ export class VolumePresetAccessory extends BaseAccessory {
       const observation = this.host.observationFor(this.deviceId)
       const scope = this.writeScope()
       // A preset that leaves the room silent would look like it had failed.
-      if (this.target > VOLUME_MIN && observation?.muted === true) {
-        this.host.adoptWriteResult(
-          this.deviceId,
-          await this.host.client.setMute(endpoint, false, scope),
-        )
-      }
-      const result = await this.host.client.setVolume(endpoint, this.target, scope)
+      const unmuted = this.target > VOLUME_MIN && observation?.muted === true
+        ? await this.host.client.setMute(endpoint, false, scope)
+        : undefined
+      const result = await setVolumeAfterUnmute(this.host, this.deviceId, unmuted, async () => (
+        this.host.client.setVolume(endpoint, this.target, scope)
+      ))
       this.host.adoptWriteResult(this.deviceId, result)
       this.logAction(`SET ${result.level ?? this.target}`, scope)
       if (result.level !== undefined && result.level !== this.target) {

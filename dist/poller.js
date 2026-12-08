@@ -14,12 +14,21 @@
  * on the same chassis changing volume does not wake this poll. That last point is
  * why one loop per zone is correct rather than wasteful.
  *
- * The set/poll race is handled with a generation counter. A response that was
- * computed before a local write cannot be distinguished from a fresh one by its
- * contents, so any response that arrives across a write is discarded and replaced
- * by an immediate re-read. That costs one cheap request — a stale etag answers
- * immediately — and removes the class of bug where a HomeKit slider springs back
- * to its old position a moment after being moved.
+ * The set/poll race is handled in two parts, and both are needed to stop a
+ * HomeKit tile springing back to its old position a moment after it was moved.
+ *
+ * A response that was computed before a local write cannot be told from a fresh
+ * one by its contents, so any response that arrives across a write is discarded,
+ * using a generation counter.
+ *
+ * The read that replaces it is a long poll from the etag the player last gave,
+ * not a plain read, whenever the poller holds one. Right after a write the player can answer a plain read with
+ * the state it had before, but a long poll from the old etag only answers once
+ * the player reports the write. Measured on a NAD CI S2: the long poll woke 25 ms
+ * after the write, and a plain read sent 1 ms after that still returned the old
+ * level. The same stale snapshot can answer the poll that follows any change, so
+ * a reading that brings back the etag it was just replaced by is discarded too.
+ * See {@link STALE_SNAPSHOT_WINDOW_MS}.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DevicePoller = void 0;
@@ -49,10 +58,25 @@ class DevicePoller {
     observation;
     /** Opaque long-poll token. Cleared to force a plain read next time round. */
     etag;
+    /**
+     * The etag that the latest reading replaced, and when.
+     *
+     * A reading that brings this etag back soon after is a stale snapshot, not a
+     * change. Checked once and only for a short while, because etags are opaque: a
+     * player that derived them from its state would repeat one when the state went
+     * back, and that reading must not be lost. @see STALE_SNAPSHOT_WINDOW_MS
+     */
+    replaced;
     /** Incremented by every local write, to invalidate responses that predate it. */
     generation = 0;
     /** HomeKit writes to this zone that have started and not yet settled. @see beginWrite */
     writesInFlight = 0;
+    /**
+     * The latest reading taken while a write was in flight, held back from HomeKit
+     * until every write has settled, with the generation it arrived in.
+     * @see releaseHeld
+     */
+    held;
     consecutiveFailures = 0;
     /**
      * When the last address lookup started, on the monotonic clock. Minus
@@ -85,6 +109,7 @@ class DevicePoller {
             + (0, identity_1.formatEndpoint)(endpoint.host, endpoint.port));
         this.currentEndpoint = endpoint;
         this.etag = undefined;
+        this.replaced = undefined;
         this.options.onEndpointChanged?.(endpoint);
         this.interrupt();
     }
@@ -106,6 +131,7 @@ class DevicePoller {
     /** Stop polling and drop any request in flight. */
     async stop() {
         this.stopped = true;
+        this.held = undefined;
         this.interrupt();
         const loop = this.loop;
         this.loop = undefined;
@@ -148,9 +174,11 @@ class DevicePoller {
         if (result.db !== undefined) {
             merged.db = result.db;
         }
-        // The etag from a /Volume response is not a /SyncStatus etag, so the next
-        // poll starts from a plain read rather than a token from the wrong resource.
-        this.etag = undefined;
+        // The etag is kept, so the poll that replaces the one dropped below long-polls
+        // from the player's last /SyncStatus etag. That poll answers once the player
+        // reports the write, while a plain read here could still get the state from
+        // before it and spring the tile back. A /Volume response carries an etag of
+        // its own, which belongs to another resource and is never used.
         this.observation = merged;
         this.options.onObservation(merged, 'post-set');
         this.interrupt();
@@ -159,20 +187,41 @@ class DevicePoller {
      * Note that a HomeKit write to this zone has started. Call what it returns when
      * the write settles, whether it succeeded or not.
      *
-     * Readings that arrive in between are reported as `post-set` rather than
-     * `poll`. The player often applies a write before its answer reaches us, so
-     * such a reading already shows the new state, and reported as `poll` it would
-     * be logged as a change made outside HomeKit.
+     * Readings that arrive in between are held back from HomeKit. One may describe
+     * the state before a write the player has not answered yet, which would spring
+     * the tile back while the user is still moving it, and one may describe a step
+     * part-way through, such as the unmute before a level. When the last write
+     * settles, the latest of them is published, unless a write result replaced it.
      */
     beginWrite() {
         this.writesInFlight += 1;
         let ended = false;
         return () => {
-            if (!ended) {
-                ended = true;
-                this.writesInFlight -= 1;
+            if (ended) {
+                return;
+            }
+            ended = true;
+            this.writesInFlight -= 1;
+            if (this.writesInFlight === 0) {
+                this.releaseHeld();
             }
         };
+    }
+    /**
+     * Publish the reading held back during writes, unless a write result replaced it.
+     *
+     * A result adopted after the reading arrived is newer, and the reading may be
+     * from before the write, so it is dropped. Otherwise it is the latest thing the
+     * player said, which matters most when a write failed and left no result. It
+     * is published as `post-set` because the writes account for the change: a
+     * group member moved by its leader's write is not a change made elsewhere.
+     */
+    releaseHeld() {
+        const held = this.held;
+        this.held = undefined;
+        if (held !== undefined && held.generation === this.generation && !this.stopped) {
+            this.options.onObservation(held.observation, 'post-set');
+        }
     }
     /**
      * Drop the request in flight and start a plain read.
@@ -183,6 +232,7 @@ class DevicePoller {
      */
     refreshNow() {
         this.etag = undefined;
+        this.replaced = undefined;
         this.interrupt();
     }
     /** Cancel the request in flight and wake any backoff sleep. */
@@ -203,16 +253,34 @@ class DevicePoller {
                 }
                 if (this.generation !== generation) {
                     // A write landed while this was in flight, so the response may describe
-                    // the state before it. Discard and re-read rather than risk showing the
-                    // user their change being undone.
+                    // the state before it. Discard it rather than risk showing the user their
+                    // change being undone, and long-poll from its etag: from the state before
+                    // the write that wakes once the write is reported, and from the state
+                    // after it there is nothing new to report until the next change.
                     this.options.log.debug(`${(0, utils_1.forLog)(this.options.displayName)} discarding a poll response that crossed a write`);
-                    this.etag = undefined;
+                    // Not published, but newer than what the poller had, so the snapshot
+                    // guard has to know what it replaced as much as for an accepted one.
+                    this.noteReplaced(observation.etag);
+                    this.etag = observation.etag ?? this.etag;
                     continue;
                 }
+                // The player answered, whatever the answer turns out to be worth.
                 this.consecutiveFailures = 0;
+                if (this.isStaleSnapshot(observation)) {
+                    // The etag stays the newer one, so the next long poll holds until there
+                    // is something new rather than answering with this snapshot again.
+                    this.options.log.debug(`${(0, utils_1.forLog)(this.options.displayName)} discarding a reading of the state it just left`);
+                    continue;
+                }
+                this.noteReplaced(observation.etag);
                 this.etag = observation.etag;
                 this.observation = observation;
-                this.options.onObservation(observation, this.reasonFor(first));
+                if (!first && this.writesInFlight > 0) {
+                    this.held = { observation, generation: this.generation };
+                }
+                else {
+                    this.options.onObservation(observation, first ? 'startup' : 'poll');
+                }
                 first = false;
                 if (observation.etag === undefined) {
                     // Nothing to long-poll with, so the next read would be another plain
@@ -226,20 +294,34 @@ class DevicePoller {
                     return;
                 }
                 if (error instanceof PollInterrupted) {
-                    // Our own doing, so it is not a failure: start a fresh read at once.
-                    this.etag = undefined;
+                    // Our own doing, so it is not a failure: start the next read at once.
+                    // Whoever interrupted has already set the etag it should use. A write
+                    // keeps it, so the next read long-polls; a refresh or a new address
+                    // clears it, so the next read is plain.
                     continue;
                 }
                 await this.handleFailure(error);
             }
         }
     }
-    /** Why an accepted reading arrived. @see RefreshReason */
-    reasonFor(first) {
-        if (first) {
-            return 'startup';
+    /**
+     * True when this reading is the state the previous one replaced, coming back.
+     *
+     * Disarms the check either way: it guards the one request that follows a change.
+     */
+    isStaleSnapshot(observation) {
+        const replaced = this.replaced;
+        if (replaced === undefined || observation.etag !== replaced.etag) {
+            return false;
         }
-        return this.writesInFlight > 0 ? 'post-set' : 'poll';
+        this.replaced = undefined;
+        return (0, utils_1.monotonicNow)() - replaced.at < settings_1.STALE_SNAPSHOT_WINDOW_MS;
+    }
+    /** Remember the etag an accepted reading replaces. @see replaced */
+    noteReplaced(next) {
+        if (this.etag !== undefined && next !== undefined && next !== this.etag) {
+            this.replaced = { etag: this.etag, at: (0, utils_1.monotonicNow)() };
+        }
     }
     /**
      * Read this zone once, long-polling when there is a token to poll with.
@@ -269,8 +351,11 @@ class DevicePoller {
     async handleFailure(error) {
         this.consecutiveFailures += 1;
         // A failed long-poll leaves the token untrustworthy; the next attempt starts
-        // from a plain read so a stale etag cannot mask a recovered player.
+        // from a plain read so a stale etag cannot mask a recovered player. A player
+        // that restarted may also number its etags afresh, so the snapshot guard
+        // starts afresh too.
         this.etag = undefined;
+        this.replaced = undefined;
         if (this.consecutiveFailures === 1) {
             this.options.log.debug(`${this.label()} poll failed: ${(0, utils_1.describeError)(error)}`);
         }

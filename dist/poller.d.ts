@@ -13,12 +13,21 @@
  * on the same chassis changing volume does not wake this poll. That last point is
  * why one loop per zone is correct rather than wasteful.
  *
- * The set/poll race is handled with a generation counter. A response that was
- * computed before a local write cannot be distinguished from a fresh one by its
- * contents, so any response that arrives across a write is discarded and replaced
- * by an immediate re-read. That costs one cheap request — a stale etag answers
- * immediately — and removes the class of bug where a HomeKit slider springs back
- * to its old position a moment after being moved.
+ * The set/poll race is handled in two parts, and both are needed to stop a
+ * HomeKit tile springing back to its old position a moment after it was moved.
+ *
+ * A response that was computed before a local write cannot be told from a fresh
+ * one by its contents, so any response that arrives across a write is discarded,
+ * using a generation counter.
+ *
+ * The read that replaces it is a long poll from the etag the player last gave,
+ * not a plain read, whenever the poller holds one. Right after a write the player can answer a plain read with
+ * the state it had before, but a long poll from the old etag only answers once
+ * the player reports the write. Measured on a NAD CI S2: the long poll woke 25 ms
+ * after the write, and a plain read sent 1 ms after that still returned the old
+ * level. The same stale snapshot can answer the poll that follows any change, so
+ * a reading that brings back the etag it was just replaced by is discarded too.
+ * See {@link STALE_SNAPSHOT_WINDOW_MS}.
  */
 import type { Endpoint } from './api/client';
 import { BluOSClient } from './api/client';
@@ -53,10 +62,25 @@ export declare class DevicePoller {
     private observation;
     /** Opaque long-poll token. Cleared to force a plain read next time round. */
     private etag;
+    /**
+     * The etag that the latest reading replaced, and when.
+     *
+     * A reading that brings this etag back soon after is a stale snapshot, not a
+     * change. Checked once and only for a short while, because etags are opaque: a
+     * player that derived them from its state would repeat one when the state went
+     * back, and that reading must not be lost. @see STALE_SNAPSHOT_WINDOW_MS
+     */
+    private replaced;
     /** Incremented by every local write, to invalidate responses that predate it. */
     private generation;
     /** HomeKit writes to this zone that have started and not yet settled. @see beginWrite */
     private writesInFlight;
+    /**
+     * The latest reading taken while a write was in flight, held back from HomeKit
+     * until every write has settled, with the generation it arrived in.
+     * @see releaseHeld
+     */
+    private held;
     private consecutiveFailures;
     /**
      * When the last address lookup started, on the monotonic clock. Minus
@@ -90,12 +114,23 @@ export declare class DevicePoller {
      * Note that a HomeKit write to this zone has started. Call what it returns when
      * the write settles, whether it succeeded or not.
      *
-     * Readings that arrive in between are reported as `post-set` rather than
-     * `poll`. The player often applies a write before its answer reaches us, so
-     * such a reading already shows the new state, and reported as `poll` it would
-     * be logged as a change made outside HomeKit.
+     * Readings that arrive in between are held back from HomeKit. One may describe
+     * the state before a write the player has not answered yet, which would spring
+     * the tile back while the user is still moving it, and one may describe a step
+     * part-way through, such as the unmute before a level. When the last write
+     * settles, the latest of them is published, unless a write result replaced it.
      */
     beginWrite(): () => void;
+    /**
+     * Publish the reading held back during writes, unless a write result replaced it.
+     *
+     * A result adopted after the reading arrived is newer, and the reading may be
+     * from before the write, so it is dropped. Otherwise it is the latest thing the
+     * player said, which matters most when a write failed and left no result. It
+     * is published as `post-set` because the writes account for the change: a
+     * group member moved by its leader's write is not a change made elsewhere.
+     */
+    private releaseHeld;
     /**
      * Drop the request in flight and start a plain read.
      *
@@ -107,8 +142,14 @@ export declare class DevicePoller {
     /** Cancel the request in flight and wake any backoff sleep. */
     private interrupt;
     private run;
-    /** Why an accepted reading arrived. @see RefreshReason */
-    private reasonFor;
+    /**
+     * True when this reading is the state the previous one replaced, coming back.
+     *
+     * Disarms the check either way: it guards the one request that follows a change.
+     */
+    private isStaleSnapshot;
+    /** Remember the etag an accepted reading replaces. @see replaced */
+    private noteReplaced;
     /**
      * Read this zone once, long-polling when there is a token to poll with.
      *

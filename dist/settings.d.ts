@@ -82,6 +82,19 @@ export declare const SAME_RESOURCE_MIN_GAP_MS = 1000;
  * once a second for as long as the plugin runs.
  */
 export declare const PLAIN_POLL_INTERVAL_MS = 30000;
+/**
+ * How long a reading that comes back with the etag it was just replaced by is
+ * taken for a stale snapshot instead of a change.
+ *
+ * Right after its state changes, a player can answer one more request with the
+ * state it had before, etag included. Measured on a NAD CI S2: after a volume
+ * write, a long poll woke with the new level 25 ms later, and a plain read sent
+ * 1 ms after that still returned the old level and the old etag. The poller
+ * sends its next long poll as soon as a reading arrives, so the same snapshot
+ * can follow any change, not only a write. The window covers that next request
+ * with room to spare.
+ */
+export declare const STALE_SNAPSHOT_WINDOW_MS = 2000;
 /** Connect timeout. Short so a powered-off player cannot stall startup. */
 export declare const CONNECT_TIMEOUT_MS = 2500;
 /** Total timeout for a control call (`/Volume?level=`, `/Volume?mute=`). */

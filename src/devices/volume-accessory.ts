@@ -40,6 +40,7 @@ import { forLog, sleep } from '../utils'
 import {
   BaseAccessory,
   describeSyncRole,
+  setVolumeAfterUnmute,
   type AccessoryInit,
   type LoggedState,
 } from './base-accessory'
@@ -232,15 +233,16 @@ export class VolumeAccessory extends BaseAccessory {
     // level alone would leave the slider showing a value the room cannot hear.
     const observation = this.host.observationFor(this.deviceId)
     const scope = this.writeScope()
-    if (level > VOLUME_MIN && observation?.muted === true) {
-      const unmuted = await this.host.client.setMute(endpoint, false, scope)
-      this.host.adoptWriteResult(this.deviceId, unmuted)
-    }
+    const unmuted = level > VOLUME_MIN && observation?.muted === true
+      ? await this.host.client.setMute(endpoint, false, scope)
+      : undefined
 
     // A group write changes the followers too. They are not touched here: each
     // zone runs its own long-poll, so their own etags move and they update within
     // a poll round trip, without this accessory having to know who they are.
-    const result = await this.host.client.setVolume(endpoint, level, scope)
+    const result = await setVolumeAfterUnmute(this.host, this.deviceId, unmuted, async () => (
+      this.host.client.setVolume(endpoint, level, scope)
+    ))
     // The player clamps into its own configured range, so its answer is the
     // truth and the requested value is only a request.
     this.host.adoptWriteResult(this.deviceId, result)
