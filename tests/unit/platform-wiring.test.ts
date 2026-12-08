@@ -64,6 +64,15 @@ class FakePoller {
     this.adopted.push(result)
   }
 
+  writesInFlight = 0
+
+  beginWrite(): () => void {
+    this.writesInFlight += 1
+    return () => {
+      this.writesInFlight -= 1
+    }
+  }
+
 }
 
 const discovered: { players: unknown[]; failure?: Error } = { players: [] }
@@ -323,6 +332,84 @@ describe('BluOSPlatform poller wiring', () => {
     test.platform.adoptWriteResult(device.id, { level: 30, fixedVolume: false, muted: false })
 
     expect(poller.adopted).toEqual([{ level: 30, fixedVolume: false, muted: false }])
+  })
+
+  describe('a HomeKit write', () => {
+    it('is marked in flight on that zone\'s poller until it settles', async () => {
+      const test = build()
+      test.launch()
+      const poller = built[0]
+      let during: number | undefined
+
+      await test.platform.trackWrite(device.id, async () => {
+        during = poller?.writesInFlight
+      })
+
+      expect(during).toBe(1)
+      expect(poller?.writesInFlight).toBe(0)
+    })
+
+    it('is unmarked when it fails, and the failure still reaches the caller', async () => {
+      const test = build()
+      test.launch()
+
+      await expect(test.platform.trackWrite(device.id, async () => {
+        throw new Error('the player refused the write')
+      })).rejects.toThrow('the player refused the write')
+
+      expect(built[0]?.writesInFlight).toBe(0)
+    })
+
+    it('marks the members of a group when the zone written to leads it', async () => {
+      const member = { ...device, id: '90:56:82:00:00:03:11000', name: 'Zone Two' }
+      const alone = { ...device, id: '90:56:82:00:00:04:11000', name: 'Zone Three' }
+      const test = build({ devices: [device, member, alone] })
+      test.launch()
+      const [leaderPoller, memberPoller, alonePoller] = built
+      if (leaderPoller === undefined || memberPoller === undefined || alonePoller === undefined) {
+        throw new Error('expected three pollers')
+      }
+      leaderPoller.lastObservation = observation({ syncRole: 'primary' })
+      memberPoller.lastObservation = observation({ syncRole: 'secondary' })
+      alonePoller.lastObservation = observation({ syncRole: 'standalone' })
+      let during: number[] = []
+
+      await test.platform.trackWrite(device.id, async () => {
+        during = built.map((poller) => poller.writesInFlight)
+      })
+
+      expect(during).toEqual([1, 1, 0])
+      expect(built.map((poller) => poller.writesInFlight)).toEqual([0, 0, 0])
+    })
+
+    it('marks only its own zone when the zone written to does not lead a group', async () => {
+      const member = { ...device, id: '90:56:82:00:00:03:11000', name: 'Zone Two' }
+      const test = build({ devices: [device, member] })
+      test.launch()
+      const [ownPoller, memberPoller] = built
+      if (ownPoller === undefined || memberPoller === undefined) {
+        throw new Error('expected two pollers')
+      }
+      ownPoller.lastObservation = observation({ syncRole: 'standalone' })
+      memberPoller.lastObservation = observation({ syncRole: 'secondary' })
+      let during: number[] = []
+
+      await test.platform.trackWrite(device.id, async () => {
+        during = built.map((poller) => poller.writesInFlight)
+      })
+
+      expect(during).toEqual([1, 0])
+    })
+
+    it('still runs for a player that has no poller', async () => {
+      const test = build()
+      test.launch()
+      const work = jest.fn(async () => undefined)
+
+      await test.platform.trackWrite('90:56:82:00:00:03:11000', work)
+
+      expect(work).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('corrects an address found at launch', async () => {

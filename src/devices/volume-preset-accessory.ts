@@ -22,7 +22,7 @@ import type { CharacteristicValue, Service } from 'homebridge'
 import { VOLUME_MIN } from '../settings'
 import type { PlayerObservation, RefreshReason } from '../types'
 import { forLog } from '../utils'
-import { BaseAccessory, type AccessoryInit } from './base-accessory'
+import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory'
 
 /** A one-level volume switch for one player. */
 export class VolumePresetAccessory extends BaseAccessory {
@@ -93,11 +93,34 @@ export class VolumePresetAccessory extends BaseAccessory {
     observation: PlayerObservation,
     _reason: RefreshReason,
   ): void {
-    const applied = !observation.muted
-      && !observation.fixedVolume
-      && observation.volume === this.target
+    const applied = this.isApplied(observation)
     this.applied = applied
     this.service.updateCharacteristic(this.host.hap.Characteristic.On, applied)
+  }
+
+  /**
+   * `ON` while the player sits at this preset's level, with the level it is at.
+   *
+   * Judged on the value alone, so turning a knob past the preset writes a line
+   * as it arrives and one as it leaves, not one per step.
+   */
+  protected override describeState(observation: PlayerObservation): LoggedState {
+    let detail: string
+    if (observation.fixedVolume) {
+      detail = 'fixed output'
+    } else if (observation.muted) {
+      detail = 'muted'
+    } else {
+      detail = `level ${observation.volume ?? VOLUME_MIN}`
+    }
+    return { value: this.isApplied(observation) ? 'ON' : 'OFF', detail: [detail] }
+  }
+
+  /** True while the player sits at this preset's level and can be heard at it. */
+  private isApplied(observation: PlayerObservation): boolean {
+    return !observation.muted
+      && !observation.fixedVolume
+      && observation.volume === this.target
   }
 
   protected override markUnavailable(): void {

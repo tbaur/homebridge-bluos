@@ -255,7 +255,7 @@ describe('BluOSPlatform', () => {
 
       test.launch()
 
-      expect(test.log.calls.some((line) => line.includes('watching 1 zone(s)'))).toBe(true)
+      expect(test.log.calls).toContain('info Watching 1 zone(s) for changes (long-poll)')
     })
 
     it('does not poll a device with nothing exposed', () => {
@@ -265,7 +265,93 @@ describe('BluOSPlatform', () => {
 
       test.launch()
 
-      expect(test.log.calls.some((line) => line.includes('watching 0 zone(s)'))).toBe(true)
+      expect(test.log.calls).toContain('info Watching 0 zone(s) for changes (long-poll)')
+    })
+  })
+
+  describe('the startup log', () => {
+    /** Only the info lines, which are what a default Homebridge log shows. */
+    const infoLines = (calls: readonly string[]): string[] => (
+      calls.filter((line) => line.startsWith('info '))
+    )
+
+    it('reads in the order a startup happens, and ends with Platform ready', () => {
+      const test = build({ devices: [{ ...device, brand: 'NAD', model: 'CI S2' }] })
+      test.platform.configureAccessory(cached(
+        uuidOf('90:56:82:00:00:02:11000:volume'),
+        'Zone One Volume',
+        { kind: 'volume', deviceId: device.id, serialNumber: 'kept', sliderService: 'fan' },
+      ))
+
+      test.launch()
+
+      expect(infoLines(test.log.calls)).toEqual([
+        'info Initializing BluOS platform',
+        'info Loading cached accessory: Zone One Volume',
+        `info homebridge-bluos v${test.platform.pluginVersion} → 1 zone(s), 2 accessory(s)`,
+        'info Zone One → 192.168.1.11:11000 (NAD CI S2)',
+        'info Restored accessory "Zone One Volume" (volume) at 192.168.1.11:11000',
+        'info Registering accessory "Zone One Mute" (mute) at 192.168.1.11:11000',
+        'info Watching 1 zone(s) for changes (long-poll)',
+        'info Platform ready',
+      ])
+    })
+
+    it('uses the configured platform name', () => {
+      const test = build({ name: ' Example ', devices: [device] })
+
+      expect(test.log.calls).toContain('info Initializing Example platform')
+    })
+
+    it('leaves the hardware off a zone line when the configuration does not say', () => {
+      const test = build({ devices: [device] })
+
+      test.launch()
+
+      expect(test.log.calls).toContain('info Zone One → 192.168.1.11:11000')
+    })
+
+    it('names a preset by its level and the reboot all switch without an address', () => {
+      const test = build({
+        devices: [{
+          ...device,
+          volumeSlider: false,
+          mute: false,
+          volumePresets: [{ name: 'Zone One Quiet', volume: 15 }],
+        }],
+        options: { rebootAll: true },
+      })
+
+      test.launch()
+
+      expect(test.log.calls).toContain(
+        'info Registering accessory "Zone One Quiet" (preset 15) at 192.168.1.11:11000',
+      )
+      expect(test.log.calls).toContain('info Registering accessory "BluOS Reboot All" (reboot all)')
+    })
+
+    it('says which accessory it removes', () => {
+      const test = build({ devices: [{ ...device, mute: false }] })
+      test.platform.configureAccessory(cached(
+        uuidOf('90:56:82:00:00:02:11000:mute'),
+        'Zone One Mute',
+        { kind: 'mute', deviceId: device.id, serialNumber: 'gone', sliderService: 'fan' },
+      ))
+
+      test.launch()
+
+      expect(test.log.calls).toContain(
+        'info Removing accessory "Zone One Mute", no longer in the configuration',
+      )
+    })
+
+    it('does not say Platform ready when the configuration disables it', () => {
+      const test = build({ devices: 'everything' as never })
+
+      test.launch()
+
+      expect(test.platform.isDisabled).toBe(true)
+      expect(test.log.calls).not.toContain('info Platform ready')
     })
   })
 
@@ -551,17 +637,19 @@ describe('BluOSPlatform', () => {
     })
 
     it('renames an accessory the user renamed in configuration', () => {
-      const test = build({ devices: [{ ...device, name: 'Study', mute: false }] })
+      const test = build({ devices: [{ ...device, name: 'Zone Two', mute: false }] })
       test.platform.configureAccessory(cached(
         uuidOf('90:56:82:00:00:02:11000:volume'),
-        'Zone One',
+        'Zone One Volume',
         { kind: 'volume', deviceId: device.id, serialNumber: 'kept', sliderService: 'fan' },
       ))
 
       test.launch()
 
-      expect(test.log.calls.some((line) => line.includes('is now named Study Volume'))).toBe(true)
-      expect(test.updated.flat()[0]?.displayName).toBe('Study Volume')
+      expect(test.log.calls).toContain(
+        'info Renamed accessory "Zone One Volume" → "Zone Two Volume"',
+      )
+      expect(test.updated.flat()[0]?.displayName).toBe('Zone Two Volume')
     })
 
     it('removes an accessory the configuration no longer asks for', () => {

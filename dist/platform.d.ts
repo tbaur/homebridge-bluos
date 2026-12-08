@@ -70,9 +70,27 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
     get hap(): API['hap'];
     /** Homebridge hands back every accessory it restored from disk. */
     configureAccessory(accessory: PlatformAccessory): void;
+    /**
+     * The name this platform instance goes by in its own log lines.
+     *
+     * Falls back to the platform alias, which is what the Homebridge form
+     * pre-fills, so a hand-written config that omitted `name` still reads sensibly.
+     */
+    private platformName;
     endpointFor(deviceId: string): Endpoint | undefined;
     observationFor(deviceId: string): PlayerObservation | undefined;
     adoptWriteResult(deviceId: string, result: VolumeResult): void;
+    trackWrite(deviceId: string, work: () => Promise<void>): Promise<void>;
+    /**
+     * The pollers whose zones a write to this one can move.
+     *
+     * Its own, and while it leads a group, every zone last seen following one. A
+     * write to a leader carries its group with it, and without this the members'
+     * readings would be logged as changes made outside HomeKit. Which group a
+     * member follows is not recorded, so the members of another group are marked
+     * too. That only keeps their own changes out of the log while this write runs.
+     */
+    private pollersMovedBy;
     /**
      * Mark accessory context as changed, to be written to the Homebridge cache.
      *
@@ -152,6 +170,13 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
     /** Current address of a player, preferring the poller when it has one. */
     private hostOf;
     private start;
+    /**
+     * Which build is running and what it was asked to drive, one zone per line.
+     *
+     * The lines a bug report needs most. Addresses are the configured ones; a
+     * player found somewhere else is logged again when it moves.
+     */
+    private logPlan;
     private stop;
     /**
      * Bring the registered accessory set in line with configuration.

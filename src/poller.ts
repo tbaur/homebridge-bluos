@@ -23,6 +23,7 @@
 
 import type { Endpoint } from './api/client'
 import { BluOSClient } from './api/client'
+import { formatEndpoint } from './api/identity'
 import type { VolumeResult } from './api/sync-status'
 import {
   FAILURES_BEFORE_REDISCOVERY,
@@ -89,6 +90,9 @@ export class DevicePoller {
   /** Incremented by every local write, to invalidate responses that predate it. */
   private generation = 0
 
+  /** HomeKit writes to this zone that have started and not yet settled. @see beginWrite */
+  private writesInFlight = 0
+
   private consecutiveFailures = 0
 
   /**
@@ -126,7 +130,9 @@ export class DevicePoller {
       return
     }
     this.options.log.info(
-      `${forLog(this.options.displayName)} moved to ${endpoint.host}:${endpoint.port}`,
+      `${forLog(this.options.displayName)} moved `
+      + `${formatEndpoint(this.currentEndpoint.host, this.currentEndpoint.port)} → `
+      + formatEndpoint(endpoint.host, endpoint.port),
     )
     this.currentEndpoint = endpoint
     this.etag = undefined
@@ -206,6 +212,26 @@ export class DevicePoller {
   }
 
   /**
+   * Note that a HomeKit write to this zone has started. Call what it returns when
+   * the write settles, whether it succeeded or not.
+   *
+   * Readings that arrive in between are reported as `post-set` rather than
+   * `poll`. The player often applies a write before its answer reaches us, so
+   * such a reading already shows the new state, and reported as `poll` it would
+   * be logged as a change made outside HomeKit.
+   */
+  beginWrite(): () => void {
+    this.writesInFlight += 1
+    let ended = false
+    return () => {
+      if (!ended) {
+        ended = true
+        this.writesInFlight -= 1
+      }
+    }
+  }
+
+  /**
    * Drop the request in flight and start a plain read.
    *
    * Used after a reboot: the long-poll is aimed at a box that is already going
@@ -247,7 +273,7 @@ export class DevicePoller {
         this.consecutiveFailures = 0
         this.etag = observation.etag
         this.observation = observation
-        this.options.onObservation(observation, first ? 'startup' : 'poll')
+        this.options.onObservation(observation, this.reasonFor(first))
         first = false
         if (observation.etag === undefined) {
           // Nothing to long-poll with, so the next read would be another plain
@@ -267,6 +293,14 @@ export class DevicePoller {
         await this.handleFailure(error)
       }
     }
+  }
+
+  /** Why an accepted reading arrived. @see RefreshReason */
+  private reasonFor(first: boolean): RefreshReason {
+    if (first) {
+      return 'startup'
+    }
+    return this.writesInFlight > 0 ? 'post-set' : 'poll'
   }
 
   /**

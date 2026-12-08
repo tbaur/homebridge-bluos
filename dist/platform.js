@@ -32,6 +32,29 @@ const settings_1 = require("./settings");
 const utils_1 = require("./utils");
 /** Delay between starting successive pollers, so a fleet does not start as a burst. */
 const POLLER_STAGGER_MS = 120;
+/**
+ * What an accessory does and which address it drives, for a startup line.
+ *
+ * The kind rather than the identity key: the key carries the player's MAC, and
+ * these lines are the ones people paste into bug reports.
+ */
+function describeAccessory(accessory, device) {
+    let kind;
+    switch (accessory.kind) {
+        case 'volumePreset':
+            kind = `preset ${accessory.volume ?? 0}`;
+            break;
+        case 'rebootAll':
+            kind = 'reboot all';
+            break;
+        default:
+            kind = accessory.kind;
+    }
+    // The platform's own switch has no device: it finds its targets when pressed.
+    return device === undefined
+        ? `(${kind})`
+        : `(${kind}) at ${(0, identity_1.formatEndpoint)(device.host, device.port)}`;
+}
 /** The BluOS dynamic platform. */
 class BluOSPlatform {
     log;
@@ -80,10 +103,11 @@ class BluOSPlatform {
         this.pluginVersion = (0, settings_1.readPluginVersion)(log);
         this.client = new client_1.BluOSClient({ log });
         this.discovery = new discovery_1.BluOSDiscovery({ log, client: this.client });
-        // Warnings are collected rather than logged here: the constructor runs before
-        // Homebridge has finished wiring logging for the platform, and a clamped or
-        // unreadable value the user never hears about is a support call.
+        // Warnings are collected and logged at launch, beside the other configuration
+        // warnings, so every complaint about the configuration is in one place. A
+        // clamped or unreadable value the user never hears about is a support call.
         this.discoveryTimeoutSec = (0, utils_1.resolveDiscoveryTimeoutSec)(config.options?.discoveryTimeoutSec, this.discoveryWarnings);
+        this.log.info(`Initializing ${(0, utils_1.forLog)(this.platformName())} platform`);
         this.api.on('didFinishLaunching', () => {
             // Startup is synchronous up to the point where polling begins, so a
             // configuration problem is reported before Homebridge finishes launching.
@@ -108,8 +132,18 @@ class BluOSPlatform {
     }
     /** Homebridge hands back every accessory it restored from disk. */
     configureAccessory(accessory) {
-        this.log.debug(`restoring cached accessory ${(0, utils_1.forLog)(accessory.displayName)}`);
+        this.log.info(`Loading cached accessory: ${(0, utils_1.forLog)(accessory.displayName)}`);
         this.restored.set(accessory.UUID, accessory);
+    }
+    /**
+     * The name this platform instance goes by in its own log lines.
+     *
+     * Falls back to the platform alias, which is what the Homebridge form
+     * pre-fills, so a hand-written config that omitted `name` still reads sensibly.
+     */
+    platformName() {
+        const name = this.config.name;
+        return typeof name === 'string' && name.trim().length > 0 ? name.trim() : settings_1.PLATFORM_NAME;
     }
     // --- AccessoryHost --------------------------------------------------------
     endpointFor(deviceId) {
@@ -120,6 +154,38 @@ class BluOSPlatform {
     }
     adoptWriteResult(deviceId, result) {
         this.pollers.get(deviceId)?.adoptWriteResult(result);
+    }
+    async trackWrite(deviceId, work) {
+        const ends = this.pollersMovedBy(deviceId).map((poller) => poller.beginWrite());
+        try {
+            await work();
+        }
+        finally {
+            for (const end of ends) {
+                end();
+            }
+        }
+    }
+    /**
+     * The pollers whose zones a write to this one can move.
+     *
+     * Its own, and while it leads a group, every zone last seen following one. A
+     * write to a leader carries its group with it, and without this the members'
+     * readings would be logged as changes made outside HomeKit. Which group a
+     * member follows is not recorded, so the members of another group are marked
+     * too. That only keeps their own changes out of the log while this write runs.
+     */
+    pollersMovedBy(deviceId) {
+        const own = this.pollers.get(deviceId);
+        if (own === undefined) {
+            return [];
+        }
+        if (own.lastObservation?.syncRole !== 'primary') {
+            return [own];
+        }
+        const members = [...this.pollers.values()].filter((poller) => poller !== own
+            && poller.lastObservation?.syncRole === 'secondary');
+        return [own, ...members];
     }
     /**
      * Mark accessory context as changed, to be written to the Homebridge cache.
@@ -335,16 +401,13 @@ class BluOSPlatform {
         const wanted = (0, utils_1.resolveAccessories)(this.devices, accessoryWarnings, {
             rebootAll: result.options.rebootAll,
             rebootAllName: result.options.rebootAllName,
-            // Falls back to the platform alias, which is what the Homebridge form
-            // pre-fills, so the switch is named rather than blank on a hand-written
-            // config that omitted `name`.
-            name: typeof this.config.name === 'string' && this.config.name.trim().length > 0
-                ? this.config.name.trim()
-                : settings_1.PLATFORM_NAME,
+            // Named rather than blank on a hand-written config that omitted `name`.
+            name: this.platformName(),
         });
         for (const warning of accessoryWarnings) {
             this.log.warn(warning);
         }
+        this.logPlan(wanted);
         this.syncAccessories(wanted, { keepUnmatched: result.rejectedDevices > 0 });
         this.startPollers();
         // Address correction runs alongside polling rather than before it: a player
@@ -352,6 +415,26 @@ class BluOSPlatform {
         // The promise is kept so a shutdown can wait for it instead of leaving a
         // bound multicast socket behind.
         this.launchSweep = this.correctAddresses();
+        // Each zone's first reading arrives after this, as an `(initial)` line per
+        // accessory, because the pollers and the sweep run in the background.
+        this.log.info('Platform ready');
+    }
+    /**
+     * Which build is running and what it was asked to drive, one zone per line.
+     *
+     * The lines a bug report needs most. Addresses are the configured ones; a
+     * player found somewhere else is logged again when it moves.
+     */
+    logPlan(wanted) {
+        this.log.info(`${settings_1.PLUGIN_NAME} v${this.pluginVersion} → ${this.devices.length} zone(s), `
+            + `${wanted.length} accessory(s)`);
+        for (const device of this.devices) {
+            const hardware = [device.brand, device.model]
+                .filter((part) => part !== undefined && part.length > 0)
+                .join(' ');
+            const suffix = hardware.length > 0 ? ` (${(0, utils_1.forLog)(hardware)})` : '';
+            this.log.info(`${(0, utils_1.forLog)(device.name)} → ${(0, identity_1.formatEndpoint)(device.host, device.port)}${suffix}`);
+        }
     }
     async stop() {
         this.shuttingDown = true;
@@ -451,7 +534,7 @@ class BluOSPlatform {
             return;
         }
         for (const accessory of unmatched) {
-            this.log.info(`removing ${(0, utils_1.forLog)(accessory.displayName)}, no longer in the configuration`);
+            this.log.info(`Removing accessory "${(0, utils_1.forLog)(accessory.displayName)}", no longer in the configuration`);
         }
         this.api.unregisterPlatformAccessories(settings_1.PLUGIN_NAME, settings_1.PLATFORM_NAME, unmatched);
     }
@@ -479,7 +562,9 @@ class BluOSPlatform {
     }
     /** Build a new accessory. The caller registers it, batched with the others. */
     createAccessory(uuid, accessory, device) {
-        this.log.info(`adding ${(0, utils_1.forLog)(accessory.name)}`);
+        // Ongoing rather than done, as Concert words it: the accessory is registered
+        // after this, batched with the others, and setting it up can still fail.
+        this.log.info(`Registering accessory "${(0, utils_1.forLog)(accessory.name)}" ${describeAccessory(accessory, device)}`);
         const platformAccessory = new this.api.platformAccessory(accessory.name, uuid);
         platformAccessory.context = this.buildContext({
             accessory,
@@ -520,9 +605,13 @@ class BluOSPlatform {
             previous: existing.context,
         });
         if (existing.displayName !== accessory.name) {
-            this.log.info(`${(0, utils_1.forLog)(existing.displayName)} is now named ${(0, utils_1.forLog)(accessory.name)}`);
+            this.log.info(`Renamed accessory "${(0, utils_1.forLog)(existing.displayName)}" → "${(0, utils_1.forLog)(accessory.name)}"`);
             existing.displayName = accessory.name;
         }
+        // Before the handler, as `Registering accessory` is, so a warning from setting
+        // it up reads as following from this line. A cached accessory stays in
+        // HomeKit even when that fails, so `Restored` is still true.
+        this.log.info(`Restored accessory "${(0, utils_1.forLog)(accessory.name)}" ${describeAccessory(accessory, device)}`);
         this.attachHandler(existing);
         this.active.set(existing.UUID, existing);
         return existing;
@@ -641,7 +730,7 @@ class BluOSPlatform {
             timer.unref?.();
             this.staggerTimers.add(timer);
         }
-        this.log.info(`BluOS is watching ${this.pollers.size} zone(s) with ${this.active.size} accessory(s)`);
+        this.log.info(`Watching ${this.pollers.size} zone(s) for changes (long-poll)`);
     }
     /** Correct addresses once at launch, so a DHCP change needs no user action. */
     async correctAddresses() {

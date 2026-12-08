@@ -33,6 +33,15 @@ const settings_1 = require("../settings");
 const utils_1 = require("../utils");
 const base_accessory_1 = require("./base-accessory");
 const player_battery_1 = require("./player-battery");
+/**
+ * The level the slider shows for an observation.
+ *
+ * A muted player already reports level 0, so this needs no mute handling of its
+ * own; the guard is only for firmware that reports otherwise.
+ */
+function sliderLevel(observation) {
+    return observation.muted ? settings_1.VOLUME_MIN : observation.volume ?? settings_1.VOLUME_MIN;
+}
 /** A volume slider for one player. */
 class VolumeAccessory extends base_accessory_1.BaseAccessory {
     surface;
@@ -205,9 +214,7 @@ class VolumeAccessory extends base_accessory_1.BaseAccessory {
             return;
         }
         this.fixedVolume = false;
-        // A muted player already reports level 0, so this needs no mute handling of
-        // its own; the guard is only for firmware that reports otherwise.
-        const level = observation.muted ? settings_1.VOLUME_MIN : observation.volume ?? settings_1.VOLUME_MIN;
+        const level = sliderLevel(observation);
         this.level = level;
         if (level > settings_1.VOLUME_MIN && this.context.lastNonZeroVolume !== level) {
             this.context.lastNonZeroVolume = level;
@@ -219,6 +226,33 @@ class VolumeAccessory extends base_accessory_1.BaseAccessory {
         this.surface.service.updateCharacteristic(this.context.sliderService === 'lightbulb' ? Char.On : Char.Active, this.surface.toActiveValue(level > settings_1.VOLUME_MIN));
         this.surface.service.updateCharacteristic(this.context.sliderService === 'lightbulb' ? Char.Brightness : Char.RotationSpeed, level);
         this.battery?.apply(observation);
+    }
+    /**
+     * The level the slider shows, with why it is zero when the player is muted.
+     *
+     * Judged on the level, so a zone joining or leaving a group without its level
+     * moving writes no line.
+     */
+    describeState(observation) {
+        if (observation.fixedVolume) {
+            return { value: 'fixed output', detail: [] };
+        }
+        const value = String(sliderLevel(observation));
+        const detail = [];
+        if (observation.muted) {
+            detail.push('muted');
+            if (observation.muteVolume !== undefined) {
+                detail.push(`level ${observation.muteVolume}`);
+            }
+        }
+        const role = (0, base_accessory_1.describeSyncRole)(observation);
+        if (role !== undefined) {
+            detail.push(role);
+        }
+        return {
+            value,
+            ...(this.battery?.stateLine(value, detail, observation) ?? { detail, changeKey: value }),
+        };
     }
     markUnavailable() {
         const { Characteristic: Char } = this.host.hap;

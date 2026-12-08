@@ -60,6 +60,16 @@ export interface AccessoryHost {
   adoptWriteResult(deviceId: string, result: VolumeResult): void
 
   /**
+   * Run a HomeKit write to a player, marking it in flight until it settles.
+   *
+   * The player can apply a write before its answer reaches us, so a reading
+   * that arrives in between already shows the new state. Without the mark that
+   * reading would be logged as a change made outside HomeKit, right after the
+   * write logged itself.
+   */
+  trackWrite(deviceId: string, work: () => Promise<void>): Promise<void>
+
+  /**
    * Persist accessory context after a change worth surviving a restart.
    *
    * Pass the accessory whose context changed; omitting it marks every active

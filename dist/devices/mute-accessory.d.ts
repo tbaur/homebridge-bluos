@@ -21,7 +21,7 @@
  * group's control. Muting a follower directly silences only that follower.
  */
 import type { PlayerObservation, RefreshReason } from '../types';
-import { BaseAccessory, type AccessoryInit } from './base-accessory';
+import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory';
 /** A mute switch for one player. */
 export declare class MuteAccessory extends BaseAccessory {
     private readonly service;
@@ -33,5 +33,7 @@ export declare class MuteAccessory extends BaseAccessory {
     private readOn;
     private writeOn;
     protected updateFromObservation(observation: PlayerObservation, _reason: RefreshReason): void;
+    /** `ON` means muted, as the switch does. */
+    protected describeState(observation: PlayerObservation): LoggedState;
     protected markUnavailable(): void;
 }

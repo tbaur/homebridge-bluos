@@ -237,7 +237,15 @@ export interface DiscoveredPlayer {
     fixedVolume: boolean;
     hasBattery: boolean;
 }
-/** Why a refresh was requested, for logging and coalescing. */
+/**
+ * Why an observation arrived, which decides how its state is logged.
+ *
+ * `startup` is the zone's first reading since launch, logged as `(initial)`.
+ * `post-set` is a write's own result, or a reading taken while a HomeKit write to
+ * that zone was still in flight: the write logs itself, so these are not logged
+ * again. `poll` is anything else, and a change it carries was made outside
+ * HomeKit, logged as `(external)`.
+ */
 export type RefreshReason = 'poll' | 'post-set' | 'startup';
 /** An accessory handler the platform can drive. */
 export interface RefreshableAccessory {

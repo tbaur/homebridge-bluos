@@ -13,8 +13,8 @@
  */
 
 import type { PlayerObservation, RefreshReason } from '../types'
-import { BaseAccessory, type AccessoryInit } from './base-accessory'
-import { PlayerBattery } from './player-battery'
+import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory'
+import { describeBattery, PlayerBattery } from './player-battery'
 
 /** A battery sensor for one player, with no other HomeKit service beside it. */
 export class BatteryAccessory extends BaseAccessory {
@@ -37,6 +37,13 @@ export class BatteryAccessory extends BaseAccessory {
     _reason: RefreshReason,
   ): void {
     this.battery.apply(observation)
+  }
+
+  protected override describeState(observation: PlayerObservation): LoggedState | undefined {
+    const battery = describeBattery(observation)
+    return battery === undefined
+      ? undefined
+      : { value: battery.level, detail: battery.detail, changeKey: battery.changeKey }
   }
 
   protected override markUnavailable(): void {

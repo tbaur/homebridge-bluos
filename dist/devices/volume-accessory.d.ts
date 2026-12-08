@@ -26,7 +26,7 @@
  *   while the player stays silent is indistinguishable from a broken plugin.
  */
 import type { PlayerObservation, RefreshReason } from '../types';
-import { BaseAccessory, type AccessoryInit } from './base-accessory';
+import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory';
 /** A volume slider for one player. */
 export declare class VolumeAccessory extends BaseAccessory {
     private readonly surface;
@@ -64,5 +64,12 @@ export declare class VolumeAccessory extends BaseAccessory {
     private queueLevel;
     private applyPendingLevel;
     protected updateFromObservation(observation: PlayerObservation, _reason: RefreshReason): void;
+    /**
+     * The level the slider shows, with why it is zero when the player is muted.
+     *
+     * Judged on the level, so a zone joining or leaving a group without its level
+     * moving writes no line.
+     */
+    protected describeState(observation: PlayerObservation): LoggedState;
     protected markUnavailable(): void;
 }
