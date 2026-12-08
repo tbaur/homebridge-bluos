@@ -167,18 +167,33 @@ Startup:
 
 ```text
 [BluOS] Initializing BluOS platform
-[BluOS] adding Study Volume
-[BluOS] adding Study Mute
-[BluOS] adding Study Quiet
-[BluOS] adding Library Volume
-[BluOS] BluOS is watching 2 zone(s) with 4 accessory(s)
+[BluOS] Loading cached accessory: Zone One Volume
+[BluOS] Loading cached accessory: Zone One Mute
+[BluOS] Loading cached accessory: Zone Two Volume
+[BluOS] homebridge-bluos v2.1.0 → 2 zone(s), 4 accessory(s)
+[BluOS] Zone One → 192.168.1.11:11000 (NAD CI S2)
+[BluOS] Zone Two → 192.168.1.11:11010 (NAD CI S2)
+[BluOS] Restored accessory "Zone One Volume" (volume) at 192.168.1.11:11000
+[BluOS] Restored accessory "Zone One Mute" (mute) at 192.168.1.11:11000
+[BluOS] Registering accessory "Zone One Quiet" (preset 15) at 192.168.1.11:11000
+[BluOS] Restored accessory "Zone Two Volume" (volume) at 192.168.1.11:11010
+[BluOS] Watching 2 zone(s) for changes (long-poll)
+[BluOS] Platform ready
+[BluOS] Zone One Volume: 0 (muted, level 42, initial)
+[BluOS] Zone One Mute: ON (initial)
+[BluOS] Zone One Quiet: OFF (muted, initial)
+[BluOS] Zone Two Volume: 30 (group member, initial)
 ```
+
+The version line and the zone lines are what a bug report needs most. A zone line shows the address in the configuration. If the player has moved, a `moved` line follows once it is found. `Restored` is an accessory taken over from the Homebridge cache, with its rooms and automations. `Registering` is a new one. The type in brackets is what the accessory does. `preset 15` is a preset switch for level 15.
+
+`Platform ready` means setup is finished. The `(initial)` lines come after it, one per accessory, as each player answers its first poll. A player that is switched off logs `is not responding` instead, and its `(initial)` lines appear when it comes back. Reboot switches hold no state, so they have no `(initial)` line.
 
 A player that moved to a new address:
 
 ```text
-[BluOS] Library Volume [90:56:82:00:00:02:11010] is not responding: connect ETIMEDOUT 192.168.1.11:11010
-[BluOS] Library moved to 192.168.1.23:11010
+[BluOS] Zone Two Volume [90:56:82:00:00:02:11010] is not responding: connect ETIMEDOUT 192.168.1.11:11010
+[BluOS] Zone Two moved 192.168.1.11:11010 → 192.168.1.23:11010
 ```
 
 The identity in brackets is the player's `id`, so two rooms that happen to share a name are still tellable apart.
@@ -193,6 +208,17 @@ A HomeKit write that reached the player:
 ```
 
 Mute `ON` means muted. `(group)` means that zone is leading a BluOS group, so the write carried the followers.
+
+A change made outside HomeKit, such as the BluOS app, the front panel or a remote:
+
+```text
+[BluOS] Zone One Volume: 48 (external)
+[BluOS] Zone One Volume: 0 (muted, level 48, external)
+[BluOS] Zone One Mute: ON (external)
+[BluOS] Zone Two Volume: 25 (group member, external)
+```
+
+A HomeKit write logs one `SET` line. The reading that confirms it is not logged again as `(external)`, even when the player reports the new level before it answers the write. A volume knob logs a line for each step the player reports. A preset switch logs only when the level reaches its preset and when the level leaves it, not on every step. A HomeKit write to a zone that leads a group logs one `SET … (group)` line, and the members' readings while it runs are not logged as changes either. A member's own line, marked `group member`, is a change that reached it some other way, such as the BluOS app moving the whole group. A battery logs when it starts or stops charging and when it goes low, not for every point of charge.
 
 A Reboot All press. Info is the count and the result. Debug names every box.
 

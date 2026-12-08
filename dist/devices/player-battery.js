@@ -20,6 +20,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PlayerBattery = void 0;
+exports.describeBattery = describeBattery;
 exports.attachHostedBattery = attachHostedBattery;
 exports.dropPlayerBattery = dropPlayerBattery;
 const utils_1 = require("../utils");
@@ -32,6 +33,8 @@ class PlayerBattery {
     service;
     level;
     charging = false;
+    /** The battery part of the hosting tile's last change key. @see stateLine */
+    lastChangeKey;
     constructor(init) {
         this.init = init;
         const { Characteristic: Char, Service: HapService } = init.hap;
@@ -58,6 +61,26 @@ class PlayerBattery {
             ? Char.StatusLowBattery.BATTERY_LEVEL_LOW
             : Char.StatusLowBattery.BATTERY_LEVEL_NORMAL);
         this.service.updateCharacteristic(Char.ChargingState, battery.charging ? Char.ChargingState.CHARGING : Char.ChargingState.NOT_CHARGING);
+    }
+    /**
+     * State-line detail and change key for the tile that carries this battery.
+     *
+     * The tile's own value comes first in the key, so a line is written when
+     * either the tile or the battery's charging or low state changes. A reading
+     * with no battery keeps the previous battery part, so a battery missing from
+     * one reading does not write a line that shows no change.
+     */
+    stateLine(value, detail, observation) {
+        const battery = describeBattery(observation);
+        if (battery !== undefined) {
+            this.lastChangeKey = battery.changeKey;
+        }
+        return {
+            detail: battery === undefined
+                ? detail
+                : [...detail, `battery ${battery.level}`, ...battery.detail],
+            changeKey: this.lastChangeKey === undefined ? value : `${value}|${this.lastChangeKey}`,
+        };
     }
     markUnavailable() {
         const { Characteristic: Char } = this.init.hap;
@@ -89,6 +112,26 @@ class PlayerBattery {
     }
 }
 exports.PlayerBattery = PlayerBattery;
+/** The battery in an observation, or undefined when the player reports none. */
+function describeBattery(observation) {
+    const battery = observation.battery;
+    if (battery === undefined) {
+        return undefined;
+    }
+    const low = battery.level <= LOW_BATTERY_THRESHOLD;
+    const detail = [];
+    if (battery.charging) {
+        detail.push('charging');
+    }
+    if (low) {
+        detail.push('low');
+    }
+    return {
+        level: `${battery.level}%`,
+        detail,
+        changeKey: `${battery.charging ? 'charging' : 'discharging'}/${low ? 'low' : 'normal'}`,
+    };
+}
 /** Bind a Battery service, or drop a leftover one when this tile no longer hosts it. */
 function attachHostedBattery(init, hosts) {
     if (!hosts) {

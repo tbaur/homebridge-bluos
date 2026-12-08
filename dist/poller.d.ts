@@ -55,6 +55,8 @@ export declare class DevicePoller {
     private etag;
     /** Incremented by every local write, to invalidate responses that predate it. */
     private generation;
+    /** HomeKit writes to this zone that have started and not yet settled. @see beginWrite */
+    private writesInFlight;
     private consecutiveFailures;
     /**
      * When the last address lookup started, on the monotonic clock. Minus
@@ -85,6 +87,16 @@ export declare class DevicePoller {
      */
     adoptWriteResult(result: VolumeResult): void;
     /**
+     * Note that a HomeKit write to this zone has started. Call what it returns when
+     * the write settles, whether it succeeded or not.
+     *
+     * Readings that arrive in between are reported as `post-set` rather than
+     * `poll`. The player often applies a write before its answer reaches us, so
+     * such a reading already shows the new state, and reported as `poll` it would
+     * be logged as a change made outside HomeKit.
+     */
+    beginWrite(): () => void;
+    /**
      * Drop the request in flight and start a plain read.
      *
      * Used after a reboot: the long-poll is aimed at a box that is already going
@@ -95,6 +107,8 @@ export declare class DevicePoller {
     /** Cancel the request in flight and wake any backoff sleep. */
     private interrupt;
     private run;
+    /** Why an accepted reading arrived. @see RefreshReason */
+    private reasonFor;
     /**
      * Read this zone once, long-polling when there is a token to poll with.
      *

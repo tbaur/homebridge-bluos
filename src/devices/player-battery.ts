@@ -45,6 +45,9 @@ export class PlayerBattery {
 
   private charging = false
 
+  /** The battery part of the hosting tile's last change key. @see stateLine */
+  private lastChangeKey: string | undefined
+
   constructor(private readonly init: PlayerBatteryInit) {
     const { Characteristic: Char, Service: HapService } = init.hap
     this.service = requireService(init.accessory, HapService.Battery, init.displayName)
@@ -82,6 +85,31 @@ export class PlayerBattery {
     )
   }
 
+  /**
+   * State-line detail and change key for the tile that carries this battery.
+   *
+   * The tile's own value comes first in the key, so a line is written when
+   * either the tile or the battery's charging or low state changes. A reading
+   * with no battery keeps the previous battery part, so a battery missing from
+   * one reading does not write a line that shows no change.
+   */
+  stateLine(
+    value: string,
+    detail: readonly string[],
+    observation: PlayerObservation,
+  ): { detail: readonly string[]; changeKey: string } {
+    const battery = describeBattery(observation)
+    if (battery !== undefined) {
+      this.lastChangeKey = battery.changeKey
+    }
+    return {
+      detail: battery === undefined
+        ? detail
+        : [...detail, `battery ${battery.level}`, ...battery.detail],
+      changeKey: this.lastChangeKey === undefined ? value : `${value}|${this.lastChangeKey}`,
+    }
+  }
+
   markUnavailable(): void {
     const { Characteristic: Char } = this.init.hap
     const error = this.init.communicationFailure()
@@ -115,6 +143,43 @@ export class PlayerBattery {
     }
   }
 }
+
+/** A battery reading as the state lines show it. */
+export interface BatteryState {
+  /** The level, such as `80%`. */
+  level: string
+  /** `charging` and `low` when they apply, in that order. */
+  detail: readonly string[]
+  /**
+   * What a change is judged on: charging and low, but not the level.
+   *
+   * The level falls a point at a time while the player is on battery, and a
+   * line per point would bury everything else in the log.
+   */
+  changeKey: string
+}
+
+/** The battery in an observation, or undefined when the player reports none. */
+export function describeBattery(observation: PlayerObservation): BatteryState | undefined {
+  const battery = observation.battery
+  if (battery === undefined) {
+    return undefined
+  }
+  const low = battery.level <= LOW_BATTERY_THRESHOLD
+  const detail: string[] = []
+  if (battery.charging) {
+    detail.push('charging')
+  }
+  if (low) {
+    detail.push('low')
+  }
+  return {
+    level: `${battery.level}%`,
+    detail,
+    changeKey: `${battery.charging ? 'charging' : 'discharging'}/${low ? 'low' : 'normal'}`,
+  }
+}
+
 
 /** Bind a Battery service, or drop a leftover one when this tile no longer hosts it. */
 export function attachHostedBattery(

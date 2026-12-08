@@ -27,6 +27,33 @@ import type { AccessoryContext, PlayerObservation, RefreshReason, RefreshableAcc
 import type { AccessoryHost } from './host';
 import { type ServiceConstructor } from './services';
 export type { ServiceConstructor } from './services';
+/**
+ * One accessory's state, as its log lines show it.
+ *
+ * Rendered as `{name}: {value} ({detail…}, {cause})`, for example
+ * `Zone One Volume: 0 (muted, level 42, initial)`.
+ */
+export interface LoggedState {
+    /** The state itself, such as `35` or `ON`. */
+    value: string;
+    /** Context shown before the cause, such as `muted` or `level 30`. */
+    detail: readonly string[];
+    /**
+     * What a change is judged on, when that is not the value.
+     *
+     * A battery's level falls a point at a time while it plays, and a line per
+     * point would bury everything else, so a battery is judged on its charging
+     * and low state instead.
+     */
+    changeKey?: string;
+}
+/**
+ * How a zone's grouping reads in a state line, or undefined when it stands alone.
+ *
+ * Shown because a member's volume moves when its group's leader does, which
+ * would otherwise read as a change with no cause.
+ */
+export declare function describeSyncRole(observation: PlayerObservation): string | undefined;
 /** Everything an accessory needs to attach itself to a restored accessory. */
 export interface AccessoryInit {
     host: AccessoryHost;
@@ -47,6 +74,10 @@ export declare abstract class BaseAccessory implements RefreshableAccessory {
     private lastWarningAt;
     /** Ensures a one-time explanation is logged only once. */
     private readonly warnedOnce;
+    /** True once this accessory's first reading has been logged. */
+    private announced;
+    /** What the last applied state was judged on. @see LoggedState.changeKey */
+    private lastStateKey;
     /**
      * Write failures already logged.
      *
@@ -60,6 +91,22 @@ export declare abstract class BaseAccessory implements RefreshableAccessory {
     get displayName(): string;
     /** Apply a fresh observation, and remember that state is now known. */
     applyObservation(observation: PlayerObservation, reason: RefreshReason): void;
+    /**
+     * One info line for this accessory's first reading, and one per change made
+     * outside HomeKit after that.
+     *
+     * A write's own result is not logged here: the write already logged itself,
+     * and a second line for the same change would read as two changes. Its state
+     * is still recorded, so the reading that confirms it is not taken for a change.
+     */
+    private logState;
+    /**
+     * The state this accessory logs for an observation, or undefined for none.
+     *
+     * Undefined by default, for accessories that hold no state of their own, such
+     * as a reboot switch.
+     */
+    protected describeState(_observation: PlayerObservation): LoggedState | undefined;
     /**
      * Report that the player could not be reached.
      *
@@ -113,8 +160,15 @@ export declare abstract class BaseAccessory implements RefreshableAccessory {
      * any other thrown value as a crash in the plugin, and Homebridge logs it at
      * error level as "This plugin threw an error", which is the wrong message for
      * a player that is switched off. The cause goes to the log here instead.
+     *
+     * A write that changes the player's state is marked in flight for as long as
+     * it runs, not only for the budget, because the player can still answer after
+     * HomeKit has stopped waiting. Pass `changesState: false` for one that does
+     * not, such as a reboot, so readings during it are judged as usual.
      */
-    protected completeWithinBudget(label: string, work: () => Promise<void>): Promise<void>;
+    protected completeWithinBudget(label: string, work: () => Promise<void>, options?: {
+        changesState?: boolean;
+    }): Promise<void>;
     /** Warn about a failed write, once per failure however many writes shared it. */
     private reportWriteFailure;
     /**

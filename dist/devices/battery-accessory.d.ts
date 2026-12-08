@@ -12,11 +12,12 @@
  * exposes battery and nothing else.
  */
 import type { PlayerObservation, RefreshReason } from '../types';
-import { BaseAccessory, type AccessoryInit } from './base-accessory';
+import { BaseAccessory, type AccessoryInit, type LoggedState } from './base-accessory';
 /** A battery sensor for one player, with no other HomeKit service beside it. */
 export declare class BatteryAccessory extends BaseAccessory {
     private readonly battery;
     constructor(init: AccessoryInit);
     protected updateFromObservation(observation: PlayerObservation, _reason: RefreshReason): void;
+    protected describeState(observation: PlayerObservation): LoggedState | undefined;
     protected markUnavailable(): void;
 }

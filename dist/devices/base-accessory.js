@@ -24,9 +24,26 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.BaseAccessory = void 0;
+exports.describeSyncRole = describeSyncRole;
 const settings_1 = require("../settings");
 const utils_1 = require("../utils");
 const services_1 = require("./services");
+/**
+ * How a zone's grouping reads in a state line, or undefined when it stands alone.
+ *
+ * Shown because a member's volume moves when its group's leader does, which
+ * would otherwise read as a change with no cause.
+ */
+function describeSyncRole(observation) {
+    switch (observation.syncRole) {
+        case 'primary':
+            return 'group leader';
+        case 'secondary':
+            return 'group member';
+        case 'standalone':
+            return undefined;
+    }
+}
 /** Base class for every accessory this plugin exposes. */
 class BaseAccessory {
     host;
@@ -41,6 +58,10 @@ class BaseAccessory {
     lastWarningAt = Number.NEGATIVE_INFINITY;
     /** Ensures a one-time explanation is logged only once. */
     warnedOnce = new Set();
+    /** True once this accessory's first reading has been logged. */
+    announced = false;
+    /** What the last applied state was judged on. @see LoggedState.changeKey */
+    lastStateKey;
     /**
      * Write failures already logged.
      *
@@ -74,6 +95,49 @@ class BaseAccessory {
         this.lastWarningAt = Number.NEGATIVE_INFINITY;
         this.refreshAccessoryInformation(observation);
         this.updateFromObservation(observation, reason);
+        this.logState(observation, reason);
+    }
+    /**
+     * One info line for this accessory's first reading, and one per change made
+     * outside HomeKit after that.
+     *
+     * A write's own result is not logged here: the write already logged itself,
+     * and a second line for the same change would read as two changes. Its state
+     * is still recorded, so the reading that confirms it is not taken for a change.
+     */
+    logState(observation, reason) {
+        const state = this.describeState(observation);
+        if (state === undefined) {
+            return;
+        }
+        const key = state.changeKey ?? state.value;
+        const changed = key !== this.lastStateKey;
+        this.lastStateKey = key;
+        if (reason === 'post-set') {
+            return;
+        }
+        let cause;
+        if (!this.announced) {
+            cause = 'initial';
+        }
+        else if (changed) {
+            cause = 'external';
+        }
+        else {
+            return;
+        }
+        this.announced = true;
+        const detail = [...state.detail, cause].join(', ');
+        this.host.log.info(`${(0, utils_1.forLog)(this.displayName)}: ${state.value} (${detail})`);
+    }
+    /**
+     * The state this accessory logs for an observation, or undefined for none.
+     *
+     * Undefined by default, for accessories that hold no state of their own, such
+     * as a reboot switch.
+     */
+    describeState(_observation) {
+        return undefined;
     }
     /**
      * Report that the player could not be reached.
@@ -161,10 +225,18 @@ class BaseAccessory {
      * any other thrown value as a crash in the plugin, and Homebridge logs it at
      * error level as "This plugin threw an error", which is the wrong message for
      * a player that is switched off. The cause goes to the log here instead.
+     *
+     * A write that changes the player's state is marked in flight for as long as
+     * it runs, not only for the budget, because the player can still answer after
+     * HomeKit has stopped waiting. Pass `changesState: false` for one that does
+     * not, such as a reboot, so readings during it are judged as usual.
      */
-    async completeWithinBudget(label, work) {
+    async completeWithinBudget(label, work, options = {}) {
         let abandoned = false;
-        const tracked = work().catch((error) => {
+        const run = options.changesState === false
+            ? work()
+            : this.host.trackWrite(this.deviceId, work);
+        const tracked = run.catch((error) => {
             // Unconditional: once the budget has run out, HAP has stopped listening
             // and this line is the only record that the write failed.
             this.reportWriteFailure(label, error);

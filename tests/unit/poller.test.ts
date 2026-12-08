@@ -176,6 +176,71 @@ describe('DevicePoller', () => {
     expect(test.observations[1]?.reason).toBe('poll')
   })
 
+  describe('a reading taken while a HomeKit write is in flight', () => {
+    // The player often applies a write before answering it, so a long-poll can
+    // wake with the new state first. Labelled a poll, that reading is logged as
+    // a change made outside HomeKit, right after the write logged itself.
+    it('is labelled post-set rather than poll', async () => {
+      const held = deferred<PlayerObservation>()
+      const test = setup([
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => held.promise,
+      ])
+      test.poller.start()
+      await flush()
+
+      const end = test.poller.beginWrite()
+      held.resolve(observation({ volume: 40, etag: '96' }))
+      await flush()
+      end()
+      await test.stop()
+
+      expect(test.observations.map((entry) => entry.reason)).toEqual(['startup', 'post-set'])
+    })
+
+    it('is labelled a poll again once every write has settled', async () => {
+      const first = deferred<PlayerObservation>()
+      const second = deferred<PlayerObservation>()
+      const test = setup([
+        async () => observation({ volume: 60, etag: '95' }),
+        async () => first.promise,
+        async () => second.promise,
+      ])
+      test.poller.start()
+      await flush()
+
+      const endOne = test.poller.beginWrite()
+      const endTwo = test.poller.beginWrite()
+      endOne()
+      // Ending the same write twice must not end the other one.
+      endOne()
+      first.resolve(observation({ volume: 40, etag: '96' }))
+      await flush()
+      endTwo()
+      second.resolve(observation({ volume: 45, etag: '97' }))
+      await flush()
+      await test.stop()
+
+      expect(test.observations.map((entry) => entry.reason))
+        .toEqual(['startup', 'post-set', 'poll'])
+    })
+
+    it('is still the startup reading when it is the first', async () => {
+      const held = deferred<PlayerObservation>()
+      const test = setup([async () => held.promise])
+      test.poller.start()
+      await flush()
+
+      const end = test.poller.beginWrite()
+      held.resolve(observation({ etag: '95' }))
+      await flush()
+      end()
+      await test.stop()
+
+      expect(test.observations[0]?.reason).toBe('startup')
+    })
+  })
+
   it('exposes the last observation', async () => {
     const test = setup([async () => observation({ volume: 33 })])
 
@@ -537,7 +602,9 @@ describe('DevicePoller', () => {
       await flush()
       await test.stop()
 
-      expect(test.log.calls.some((line) => line.includes('moved to 192.168.1.50:11010'))).toBe(true)
+      expect(test.log.calls).toContain(
+        'info Zone One moved 192.168.1.11:11000 → 192.168.1.50:11010',
+      )
       expect(test.reads.some((endpoint) => endpoint.host === '192.168.1.50')).toBe(true)
     })
   })

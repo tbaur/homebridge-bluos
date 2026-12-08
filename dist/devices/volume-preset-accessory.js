@@ -76,11 +76,34 @@ class VolumePresetAccessory extends base_accessory_1.BaseAccessory {
         });
     }
     updateFromObservation(observation, _reason) {
-        const applied = !observation.muted
-            && !observation.fixedVolume
-            && observation.volume === this.target;
+        const applied = this.isApplied(observation);
         this.applied = applied;
         this.service.updateCharacteristic(this.host.hap.Characteristic.On, applied);
+    }
+    /**
+     * `ON` while the player sits at this preset's level, with the level it is at.
+     *
+     * Judged on the value alone, so turning a knob past the preset writes a line
+     * as it arrives and one as it leaves, not one per step.
+     */
+    describeState(observation) {
+        let detail;
+        if (observation.fixedVolume) {
+            detail = 'fixed output';
+        }
+        else if (observation.muted) {
+            detail = 'muted';
+        }
+        else {
+            detail = `level ${observation.volume ?? settings_1.VOLUME_MIN}`;
+        }
+        return { value: this.isApplied(observation) ? 'ON' : 'OFF', detail: [detail] };
+    }
+    /** True while the player sits at this preset's level and can be heard at it. */
+    isApplied(observation) {
+        return !observation.muted
+            && !observation.fixedVolume
+            && observation.volume === this.target;
     }
     markUnavailable() {
         this.service.updateCharacteristic(this.host.hap.Characteristic.On, this.communicationFailure());

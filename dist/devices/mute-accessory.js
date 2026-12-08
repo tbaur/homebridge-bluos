@@ -76,6 +76,14 @@ class MuteAccessory extends base_accessory_1.BaseAccessory {
         this.service.updateCharacteristic(this.host.hap.Characteristic.On, observation.muted);
         this.battery?.apply(observation);
     }
+    /** `ON` means muted, as the switch does. */
+    describeState(observation) {
+        const value = observation.muted ? 'ON' : 'OFF';
+        return {
+            value,
+            ...(this.battery?.stateLine(value, [], observation) ?? { detail: [], changeKey: value }),
+        };
+    }
     markUnavailable() {
         this.service.updateCharacteristic(this.host.hap.Characteristic.On, this.communicationFailure());
         this.battery?.markUnavailable();

@@ -60,7 +60,7 @@ class RebootSwitch extends base_accessory_1.BaseAccessory {
                 // suggest something is still happening.
                 this.scheduleReset();
             }
-        });
+        }, { changesState: false });
     }
     /**
      * Spring the tile back to off, the way a real button returns.

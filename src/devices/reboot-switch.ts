@@ -80,7 +80,7 @@ export abstract class RebootSwitch extends BaseAccessory {
         // suggest something is still happening.
         this.scheduleReset()
       }
-    })
+    }, { changesState: false })
   }
 
   /**

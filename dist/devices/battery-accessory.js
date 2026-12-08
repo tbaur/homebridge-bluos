@@ -33,6 +33,12 @@ class BatteryAccessory extends base_accessory_1.BaseAccessory {
     updateFromObservation(observation, _reason) {
         this.battery.apply(observation);
     }
+    describeState(observation) {
+        const battery = (0, player_battery_1.describeBattery)(observation);
+        return battery === undefined
+            ? undefined
+            : { value: battery.level, detail: battery.detail, changeKey: battery.changeKey };
+    }
     markUnavailable() {
         this.battery.markUnavailable();
     }

@@ -37,8 +37,23 @@ import {
 } from '../settings'
 import type { PlayerObservation, RefreshReason } from '../types'
 import { forLog, sleep } from '../utils'
-import { BaseAccessory, type AccessoryInit } from './base-accessory'
+import {
+  BaseAccessory,
+  describeSyncRole,
+  type AccessoryInit,
+  type LoggedState,
+} from './base-accessory'
 import { attachHostedBattery, PlayerBattery } from './player-battery'
+
+/**
+ * The level the slider shows for an observation.
+ *
+ * A muted player already reports level 0, so this needs no mute handling of its
+ * own; the guard is only for firmware that reports otherwise.
+ */
+function sliderLevel(observation: PlayerObservation): number {
+  return observation.muted ? VOLUME_MIN : observation.volume ?? VOLUME_MIN
+}
 
 /** The slider's HAP surface, whichever service is impersonating it. */
 interface SliderSurface {
@@ -258,9 +273,7 @@ export class VolumeAccessory extends BaseAccessory {
     }
     this.fixedVolume = false
 
-    // A muted player already reports level 0, so this needs no mute handling of
-    // its own; the guard is only for firmware that reports otherwise.
-    const level = observation.muted ? VOLUME_MIN : observation.volume ?? VOLUME_MIN
+    const level = sliderLevel(observation)
     this.level = level
     if (level > VOLUME_MIN && this.context.lastNonZeroVolume !== level) {
       this.context.lastNonZeroVolume = level
@@ -279,6 +292,34 @@ export class VolumeAccessory extends BaseAccessory {
       level,
     )
     this.battery?.apply(observation)
+  }
+
+  /**
+   * The level the slider shows, with why it is zero when the player is muted.
+   *
+   * Judged on the level, so a zone joining or leaving a group without its level
+   * moving writes no line.
+   */
+  protected override describeState(observation: PlayerObservation): LoggedState {
+    if (observation.fixedVolume) {
+      return { value: 'fixed output', detail: [] }
+    }
+    const value = String(sliderLevel(observation))
+    const detail: string[] = []
+    if (observation.muted) {
+      detail.push('muted')
+      if (observation.muteVolume !== undefined) {
+        detail.push(`level ${observation.muteVolume}`)
+      }
+    }
+    const role = describeSyncRole(observation)
+    if (role !== undefined) {
+      detail.push(role)
+    }
+    return {
+      value,
+      ...(this.battery?.stateLine(value, detail, observation) ?? { detail, changeKey: value }),
+    }
   }
 
   protected override markUnavailable(): void {
