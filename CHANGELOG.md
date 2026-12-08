@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.1](https://github.com/tbaur/homebridge-bluos/compare/v2.1.0...v2.1.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* stop a tile springing back to its old level after a HomeKit write ([#84](https://github.com/tbaur/homebridge-bluos/issues/84)) ([0c51f4c](https://github.com/tbaur/homebridge-bluos/commit/0c51f4c5b11ead6867aec1cf00de844a5e408080))
+
 ## [2.1.0](https://github.com/tbaur/homebridge-bluos/compare/v2.0.6...v2.1.0) (2026-12-08)
 
 
