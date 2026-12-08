@@ -34,7 +34,7 @@ Where HomeKit is genuinely better is the tile, the scene, the automation and the
 
 **Mute switch.** On when the player is muted. Unmuting restores the level the player remembered, not a guess. Muting and setting level zero are different things to BluOS, and only mute remembers the level to come back to.
 
-**Volume preset switches.** One switch per level, for example "Study Evening" at 15. Addressable by name with Siri, and far safer than a slider inside an automation. Setting one On sets the level. Setting it Off does nothing.
+**Volume preset switches.** One switch per level, for example "Zone One Evening" at 15. Addressable by name with Siri, and far safer than a slider inside an automation. Setting one On sets the level. Setting it Off does nothing.
 
 **Battery.** Charge level, charging state and low-battery warning, for players with a battery pack fitted (PULSE FLEX with BP100, PULSE M). The Home app will not render a Battery accessory on its own, so the service sits on the volume tile when that exists, otherwise on mute. A player that exposes battery and nothing else still gets a standalone tile, and Home will keep saying Not Supported for that one.
 
@@ -42,7 +42,7 @@ Where HomeKit is genuinely better is the tile, the scene, the automation and the
 
 The tile stays on while the request is being sent, then springs back. A press that arrives while a restart is still under way is ignored, and a player already restarting is not sent a second request: nothing serves the reboot page while a box boots, so a repeat could only fail and would be reported as a reboot that did not work.
 
-On a multi-zone chassis it reboots both zones. BluOS serves reboot on the box's own web server, not on a zone's control port, so "Study Reboot" on a CI S2 also takes down the other room. There is no way to avoid this. At startup the plugin warns, naming the other affected rooms.
+On a multi-zone chassis it reboots both zones. BluOS serves reboot on the box's own web server, not on a zone's control port, so "Zone One Reboot" on a CI S2 also takes down the other room. There is no way to avoid this. At startup the plugin warns, naming the other affected rooms.
 
 **Grouping awareness.** A zone that is leading a BluOS group moves the whole group, exactly as its slider does in the BluOS app. Every other zone moves alone. The scope is stated explicitly on every write, never left to the firmware default.
 
@@ -102,7 +102,7 @@ Only one `BluOS` platform block is supported (`singular` in the schema). It can 
 | Field | Required | Description |
 |---|:-:|---|
 | `id` | ✓ | Stable identity, normally `MAC:port`. Written by discovery. **Changing it detaches the accessories from their HomeKit rooms and automations** |
-| `name` | ✓ | The room's name. Every accessory is named from it: `Study Volume`, `Study Mute`, `Study Battery`, `Study Reboot`, and each preset's own name |
+| `name` | ✓ | The room's name. Every accessory is named from it: `Zone One Volume`, `Zone One Mute`, `Zone One Battery`, `Zone One Reboot`, and each preset's own name |
 | `host` | ✓ | IP address or hostname |
 | `port` | | Control port (default 11000). Extra zones of a multi-zone chassis use 11010, 11020, 11030 |
 | `volumeSlider` | | Expose the slider (default true) |
@@ -123,20 +123,20 @@ Only one `BluOS` platform block is supported (`singular` in the schema). It can 
       "devices": [
         {
           "id": "90:56:82:00:00:01:11000",
-          "name": "Study",
+          "name": "Zone One",
           "host": "192.168.1.10",
           "port": 11000,
           "volumeSlider": true,
           "mute": true,
           "reboot": true,
           "volumePresets": [
-            { "name": "Study Quiet", "volume": 15 },
-            { "name": "Study Loud", "volume": 70 }
+            { "name": "Zone One Quiet", "volume": 15 },
+            { "name": "Zone One Loud", "volume": 70 }
           ]
         },
         {
           "id": "90:56:82:00:00:02:11010",
-          "name": "Library",
+          "name": "Zone Two",
           "host": "192.168.1.11",
           "port": 11010,
           "volumeSlider": true
@@ -201,10 +201,10 @@ The identity in brackets is the player's `id`, so two rooms that happen to share
 A HomeKit write that reached the player:
 
 ```text
-[BluOS] Study Volume: SET 35
-[BluOS] Study Mute: ON
-[BluOS] Study Quiet: SET 15
-[BluOS] Study Volume: SET 40 (group)
+[BluOS] Zone One Volume: SET 35
+[BluOS] Zone One Mute: ON
+[BluOS] Zone One Quiet: SET 15
+[BluOS] Zone One Volume: SET 40 (group)
 ```
 
 Mute `ON` means muted. `(group)` means that zone is leading a BluOS group, so the write carried the followers.
@@ -223,24 +223,24 @@ A HomeKit write logs one `SET` line. The reading that confirms it is not logged 
 A Reboot All press. Info is the count and the result. Debug names every box.
 
 ```text
-[BluOS] Downstairs Reboot: found 2 device(s), 3 player(s)
-[BluOS] Downstairs Reboot: rebooting 2 box(es) carrying 3 player(s): 192.168.1.11 (Zone One, Zone Two); 192.168.1.12 (Kitchen)
-[BluOS] Downstairs Reboot: 2 of 2 device(s) rebooted
+[BluOS] BluOS Reboot All: found 2 device(s), 3 player(s)
+[BluOS] BluOS Reboot All: rebooting 2 box(es) carrying 3 player(s): 192.168.1.11 (Zone One, Zone Two); 192.168.1.12 (Zone Three)
+[BluOS] BluOS Reboot All: 2 of 2 device(s) rebooted
 ```
 
 The middle line is debug. A box that did not take the request is a warning:
 
 ```text
-[BluOS] Downstairs Reboot: could not reboot 192.168.1.11 (Zone One, Zone Two): connect EHOSTUNREACH
-[BluOS] Downstairs Reboot: 1 of 2 device(s) rebooted
+[BluOS] BluOS Reboot All: could not reboot 192.168.1.11 (Zone One, Zone Two): connect EHOSTUNREACH
+[BluOS] BluOS Reboot All: 1 of 2 device(s) rebooted
 ```
 
 A box that is already restarting is skipped rather than warned about, and the total counts only what was sent:
 
 ```text
-[BluOS] Downstairs Reboot: found 2 device(s), 3 player(s)
-[BluOS] Downstairs Reboot: skipping 1 device(s) already restarting: 192.168.1.11
-[BluOS] Downstairs Reboot: 1 of 1 device(s) rebooted
+[BluOS] BluOS Reboot All: found 2 device(s), 3 player(s)
+[BluOS] BluOS Reboot All: skipping 1 device(s) already restarting: 192.168.1.11
+[BluOS] BluOS Reboot All: 1 of 1 device(s) rebooted
 ```
 
 A per-player reboot switch on a shared chassis, at startup:
@@ -272,8 +272,8 @@ While any entry is skipped, nothing is removed, even an accessory you meant to d
 
 A "settle in" shortcut, using preset switches instead of the slider so the levels are exact:
 
-1. Turn **Study Quiet** On
-2. Turn **Library Quiet** On
+1. Turn **Zone One Quiet** On
+2. Turn **Zone Two Quiet** On
 3. Start your playlist in the BluOS app or with AirPlay
 
 For "quiet, now", one **Mute** switch is faster than any slider.

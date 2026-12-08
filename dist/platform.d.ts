@@ -118,7 +118,7 @@ export declare class BluOSPlatform implements DynamicPlatformPlugin, AccessoryHo
      * list alone would miss the players this switch is advertised as reaching.
      *
      * Configured players are added first so their names win. A user who called a
-     * player "Kitchen" in the plugin settings should read "Kitchen" in the log, not
+     * player "Zone One" in the plugin settings should read "Zone One" in the log, not
      * whatever it is called in the BluOS app.
      *
      * A failed sweep degrades to the configured list rather than failing the press,
