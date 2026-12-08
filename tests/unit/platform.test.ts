@@ -866,16 +866,16 @@ describe('BluOSPlatform', () => {
     })
 
     it('takes its name from the platform alias', () => {
-      const test = build({ ...withGlobal, name: 'Upstairs BluOS' })
+      const test = build({ ...withGlobal, name: 'Example' })
 
       test.launch()
 
       expect(test.registered.map((accessory) => accessory.displayName))
-        .toContain('Upstairs BluOS Reboot All')
+        .toContain('Example Reboot All')
     })
 
     it('unions configured players with whatever the sweep finds', async () => {
-      SilentDiscovery.found = [player('90:56:82:00:00:03:11000', 'Kitchen', '192.168.1.12')]
+      SilentDiscovery.found = [player('90:56:82:00:00:03:11000', 'Zone Three', '192.168.1.12')]
       const test = build(withGlobal)
       test.launch()
 
@@ -883,7 +883,7 @@ describe('BluOSPlatform', () => {
 
       expect(targets).toEqual([
         { host: '192.168.1.11', names: ['Zone One'] },
-        { host: '192.168.1.12', names: ['Kitchen'] },
+        { host: '192.168.1.12', names: ['Zone Three'] },
       ])
     })
 

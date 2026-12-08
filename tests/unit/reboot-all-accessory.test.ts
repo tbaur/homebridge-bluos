@@ -27,7 +27,7 @@ import { harness } from '../helpers/hap'
  */
 const targets = [
   { host: '192.168.1.11', names: ['Zone One', 'Zone Two'] },
-  { host: '192.168.1.12', names: ['Kitchen'] },
+  { host: '192.168.1.12', names: ['Zone Three'] },
 ]
 
 function globalHarness(overrides: Parameters<typeof harness>[0] = {}) {
@@ -73,7 +73,7 @@ describe('RebootAllAccessory', () => {
       .find((line) => line.includes('rebooting 2 box(es) carrying 3 player(s)'))
     expect(listed).toMatch(/^debug /)
     expect(listed).toContain('192.168.1.11 (Zone One, Zone Two)')
-    expect(listed).toContain('192.168.1.12 (Kitchen)')
+    expect(listed).toContain('192.168.1.12 (Zone Three)')
     expect(test.log.calls.some((line) => line === 'info BluOS Reboot All: 2 of 2 device(s) rebooted'))
       .toBe(true)
   })

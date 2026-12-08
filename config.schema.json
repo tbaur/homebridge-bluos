@@ -76,7 +76,7 @@
               "title": "Name",
               "type": "string",
               "maxLength": 64,
-              "description": "The room's name. Accessories are named from it: \"Study\" gives \"Study Volume\", \"Study Mute\", \"Study Battery\" and \"Study Reboot\"."
+              "description": "The room's name. Accessories are named from it: \"Zone One\" gives \"Zone One Volume\", \"Zone One Mute\", \"Zone One Battery\" and \"Zone One Reboot\"."
             },
             "host": {
               "title": "Address",

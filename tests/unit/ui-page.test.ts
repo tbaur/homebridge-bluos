@@ -331,18 +331,18 @@ describe('the settings page', () => {
     it('shows the saved name when the page is reopened', async () => {
       const page = await load([{
         ...configured,
-        options: { rebootAll: true, rebootAllName: 'Downstairs Reboot' },
+        options: { rebootAll: true, rebootAllName: 'Example Reboot All' },
       }])
 
       expect(page.byId('reboot-all').checked).toBe(true)
-      expect(page.byId('reboot-all-name').value).toBe('Downstairs Reboot')
+      expect(page.byId('reboot-all-name').value).toBe('Example Reboot All')
       expect(page.byId('reboot-all-name-row').hidden).toBe(false)
     })
 
     it('forgets the name when the switch is turned off', async () => {
       const page = await load([{
         ...configured,
-        options: { rebootAll: true, rebootAllName: 'Downstairs Reboot' },
+        options: { rebootAll: true, rebootAllName: 'Example Reboot All' },
       }])
       page.byId('reboot-all').checked = false
       page.byId('reboot-all').fire('change')

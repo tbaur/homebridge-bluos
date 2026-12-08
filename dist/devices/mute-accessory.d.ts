@@ -6,8 +6,8 @@
  *
  * @fileoverview The mute switch.
  *
- * On means muted, which reads correctly in an automation: "turn on Study Mute"
- * silences the study.
+ * On means muted, which reads correctly in an automation: "turn on Zone One Mute"
+ * silences that zone.
  *
  * Mute is deliberately kept independent of the volume slider. Switching the
  * slider off writes level zero instead of muting, so the two controls never fight
