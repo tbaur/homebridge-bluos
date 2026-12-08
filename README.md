@@ -70,12 +70,12 @@ Or in `config.json`:
       "devices": [
         {
           "id": "90:56:82:00:00:01:11000",
-          "name": "Study",
+          "name": "Zone One",
           "host": "192.168.1.10",
           "port": 11000,
           "volumeSlider": true,
           "mute": true,
-          "volumePresets": [{ "name": "Study Quiet", "volume": 15 }]
+          "volumePresets": [{ "name": "Zone One Quiet", "volume": 15 }]
         }
       ]
     }
