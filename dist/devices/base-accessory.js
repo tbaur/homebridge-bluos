@@ -25,6 +25,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.BaseAccessory = void 0;
 exports.describeSyncRole = describeSyncRole;
+exports.setVolumeAfterUnmute = setVolumeAfterUnmute;
 const settings_1 = require("../settings");
 const utils_1 = require("../utils");
 const services_1 = require("./services");
@@ -42,6 +43,24 @@ function describeSyncRole(observation) {
             return 'group member';
         case 'standalone':
             return undefined;
+    }
+}
+/**
+ * Set a level after an unmute, publishing the unmute only if the level fails.
+ *
+ * Unmuting restores the level the player remembered. Publishing that would show
+ * it in HomeKit for a moment before the level that was asked for. If the level
+ * write fails, the unmute still happened, so HomeKit has to hear about it.
+ */
+async function setVolumeAfterUnmute(host, deviceId, unmuted, setVolume) {
+    try {
+        return await setVolume();
+    }
+    catch (error) {
+        if (unmuted !== undefined) {
+            host.adoptWriteResult(deviceId, unmuted);
+        }
+        throw error;
     }
 }
 /** Base class for every accessory this plugin exposes. */

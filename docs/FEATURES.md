@@ -31,7 +31,7 @@ A checklist of what is built. The plugin aims to cover everything about a BluOS 
 - ✅ Writes answer inside HomeKit's write window and finish slower work in the background
 - ✅ A write that fails shows as No Response in HomeKit, with the cause in the log once, rather than as an error Homebridge blames on the plugin
 - ✅ The pair of writes HomeKit sends when a slider leaves zero is coalesced into one command
-- ✅ Set/poll race protection with a generation counter, so a slider never springs back
+- ✅ Set/poll race protection, so a slider never springs back: a poll that crossed a set is discarded, the read after a set long-polls from the last etag until the player reports it, and a stale snapshot of the state just left is dropped
 - ✅ A deliberately cancelled poll is not counted as a failure
 - ✅ Exponential backoff to a one-minute ceiling for an unreachable player; a lone failure logs at debug, the warning waits for the third missed poll that turns the tile to No Response, repeats hourly at most, and is answered by a recovery line
 - ✅ Automatic address re-resolution after repeated failures, rate-limited, so a DHCP lease change needs no user action

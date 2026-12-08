@@ -50,6 +50,22 @@ describe('VolumePresetAccessory', () => {
 
     expect(test.client.setMute).toHaveBeenCalledWith(expect.anything(), false, { tellSlaves: false })
     expect(test.client.setVolume).toHaveBeenCalledWith(expect.anything(), 30, { tellSlaves: false })
+    // Only the preset's level reaches HomeKit, not the 60 the unmute restored first.
+    expect(test.adopted.map((result) => result.level)).toEqual([30])
+  })
+
+  it('still publishes the unmute when the preset level after it fails', async () => {
+    const test = harness({
+      context: presetContext,
+      observation: observation({ muted: true, volume: 0, muteVolume: 60 }),
+      muteResult: { level: 60, fixedVolume: false, muted: false },
+    })
+    new VolumePresetAccessory(test)
+    test.client.setVolume.mockRejectedValueOnce(new Error('connect ETIMEDOUT'))
+
+    await expect(test.service('Switch').getCharacteristic('On').write(true)).rejects.toBeDefined()
+
+    expect(test.adopted).toEqual([{ level: 60, fixedVolume: false, muted: false }])
   })
 
   it('does not unmute for a preset of zero', async () => {
