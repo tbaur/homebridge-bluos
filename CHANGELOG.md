@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.2](https://github.com/tbaur/homebridge-bluos/compare/v2.1.1...v2.1.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* bump @homebridge/plugin-ui-utils from 2.3.0 to 2.3.1 ([#78](https://github.com/tbaur/homebridge-bluos/issues/78)) ([7d896cf](https://github.com/tbaur/homebridge-bluos/commit/7d896cf4bac74ad0699d13704ee9de93a9e13eef))
+
 ## [2.1.1](https://github.com/tbaur/homebridge-bluos/compare/v2.1.0...v2.1.1) (2026-12-08)
 
 
