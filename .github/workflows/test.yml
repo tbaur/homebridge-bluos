@@ -17,6 +17,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     strategy:
       matrix:
@@ -25,6 +26,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Setup Node.js ${{ matrix.node-version }}
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -75,8 +78,11 @@ jobs:
   oldest-homebridge:
     name: Oldest supported Homebridge (2.0.0)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         # Homebridge 2.0.0 declares Node ^22 || ^24.
@@ -96,8 +102,11 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '24.x'
@@ -110,8 +119,8 @@ jobs:
     # both rare and worth stopping for.
     - name: Audit runtime dependencies
       run: npm audit --omit=dev --audit-level=moderate
-    # Dev dependencies are the real surface (and the reason the overrides in
-    # package.json exist), but a transitive advisory there should not block a
-    # release, so this reports without failing.
-    - name: Audit development dependencies
-      run: npm audit --audit-level=high || echo "::warning::Development dependency advisories found; review npm audit output"
+    # High and critical advisories fail anywhere in the tree, devDependencies
+    # included, because the build and the tests run that code. Moderate
+    # advisories in development tools are left to Dependabot.
+    - name: Audit all dependencies
+      run: npm audit --audit-level=high
