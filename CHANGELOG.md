@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.3](https://github.com/tbaur/homebridge-bluos/compare/v2.1.2...v2.1.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* keep lint and test tools away from the published package ([7aceb09](https://github.com/tbaur/homebridge-bluos/commit/7aceb099f92c95601aac2fd4e17613113ada897c))
+
 ## [2.1.2](https://github.com/tbaur/homebridge-bluos/compare/v2.1.1...v2.1.2) (2026-12-09)
 
 
