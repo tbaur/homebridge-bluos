@@ -10,8 +10,26 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 4. **release-please opens a Release PR** titled `chore(main): release X.Y.Z`. Several merged PRs are batched into one.
 5. **Read its diff.** It must change exactly four files. See [Read the Release PR diff](#read-the-release-pr-diff).
 6. **Approve its checks.** They are held and will not run on their own. See [Approve the Release PR checks](#approve-the-release-pr-checks).
-7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs three jobs. `build` installs with scripts off, runs the runtime audit, builds, checks the build against the committed `dist/`, and packs the tarball. `verify` runs lint and tests. When both pass, `publish` publishes that tarball with provenance.
+7. **Merge it.** `release.yml` then tags `vX.Y.Z`, publishes the GitHub Release, and runs the `build`, `verify` and `publish` jobs described in [Release jobs](#release-jobs).
 8. **Confirm it landed:** `npm view homebridge-bluos version`. The registry can lag a few minutes behind a successful publish.
+
+## Release jobs
+
+A release runs in three jobs in `release.yml`, so that no development tool runs where it could change or publish the package:
+
+- **`build`** installs with `--ignore-scripts`, audits the runtime dependencies, builds with `tsc`, checks the build against the committed `dist/`, and packs the tarball. Only npm and the TypeScript compiler run here. The `dist/` check makes the published files exactly the ones in git.
+- **`verify`** runs the code checks and the tests on the same commit. It cannot publish and never touches the tarball.
+- **`publish`** downloads that tarball and publishes it with provenance. It is the only job with `id-token: write`, and publishing a tarball runs none of the package's scripts.
+
+`publish` runs only when `build` and `verify` both pass. The runtime audit in `build` is what stops a release when an advisory was published between the merge and the release.
+
+### If a release job fails
+
+release-please has already tagged `vX.Y.Z` and published the GitHub Release by the time these jobs run, so a failure leaves a release that never reached npm. The likeliest cause is the runtime audit, when an advisory was published after the Release PR merged.
+
+1. Fix the cause on a branch. For an advisory, bump the affected runtime dependency. Dependabot's `fix:` prefix does this on its own.
+2. Merge it. release-please opens the next Release PR, `vX.Y.Z+1`, and that release publishes normally.
+3. Edit the GitHub Release for `vX.Y.Z` to say it was never published to npm. Do not delete or move the tag: release-please reads it.
 
 ## Approve the Release PR checks
 
@@ -30,14 +48,6 @@ gh api -X POST repos/tbaur/homebridge-bluos/actions/runs/<RUN_ID>/approve
 - **A Release PR cannot merge until they pass.** They are required checks, so an unapproved Release PR stays blocked. If its runs ever show `failure` with zero jobs and no logs, nobody approved them in time; approve the new ones, nothing broke.
 
 The only way to remove this step is to author the Release PR as a different identity, which needs a GitHub App or a PAT. Neither is set up here, and approving each release is cheaper.
-
-## If a release job fails
-
-release-please has already tagged `vX.Y.Z` and published the GitHub Release by the time `build`, `verify` and `publish` run, so a failure in any of them leaves a release that never reached npm. The likeliest cause is the runtime `npm audit` step in `build`, when an advisory was published after the Release PR merged.
-
-1. Fix the cause on a branch. For an advisory, bump the affected runtime dependency. Dependabot's `fix:` prefix does this on its own.
-2. Merge it. release-please opens the next Release PR, `vX.Y.Z+1`, and that release publishes normally.
-3. Edit the GitHub Release for `vX.Y.Z` to say it was never published to npm. Do not delete or move the tag: release-please reads it.
 
 ## Read the Release PR diff
 
@@ -63,8 +73,6 @@ Dependabot titles runtime bumps `fix:` and development bumps `chore:` (see `.git
 - **Publishing** uses npm Trusted Publishing (OIDC), so there is no `NPM_TOKEN`. The package is linked on npmjs.com to this repo's `release.yml`, under Settings → Trusted Publisher. This is not reconfigured per release.
 - **Actions may create pull requests** (Settings → Actions → General → Workflow permissions). Without it, release-please writes the branch but cannot open the PR.
 - **`main` is protected** by the `main` ruleset, which matches the other Homebridge plugin repos: a PR is required (0 approvals), squash is the only merge method, force-pushes and deletions are blocked, and nobody can bypass it. These checks must pass before a PR can merge: `test (22.x)`, `test (24.x)`, `test (26.x)`, `Oldest supported Homebridge (2.0.0)`, `security` and `scan-pr / osv-scan`. The first five come from `test.yml` and the last from `osv-scanner.yml`; renaming a job there means updating the ruleset too, or every PR waits for a check that no longer exists. They are tied to GitHub Actions, so no other app can satisfy them. Branches do not have to be up to date with `main`, so a Release PR does not need updating each time `main` moves. Squash commits take the PR title as their subject and have an empty body, which is what release-please reads.
-- **The release jobs check again.** `build` re-runs the runtime `npm audit` and the build, and `verify` re-runs lint and tests, for anything that changed between the merge and the release, such as an advisory published in between.
-- **Only `publish` can publish, and it runs no code from the package.** It is the one job with `id-token: write`. It downloads the tarball that `build` packed and publishes it, which runs none of the package's scripts. Only npm and the TypeScript compiler run in `build`. The linter, the tests and their dependencies run in `verify`, which cannot publish and never touches the tarball. A compromised development dependency therefore cannot publish the package or change what ships.
 
 ## Notes
 
