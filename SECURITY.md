@@ -19,7 +19,7 @@ Do not open a public issue. Use GitHub's [private vulnerability reporting](https
 - **Bounded I/O:** Connect and total timeouts on every request, responses capped at 128 KiB, and XML parsed with size, depth and element caps.
 - **Discovery:** mDNS errors are caught so they cannot take Homebridge down. Browse results are capped. Advertised addresses are verified only when they are local (RFC 1918, CGNAT/Tailscale, link-local). Public IPv4 and loopback are skipped, so an advertisement cannot make Homebridge open `/SyncStatus` on itself or on the public internet. Players already in configuration are unchanged.
 - **Settings probe:** Accepts only a private or local address and a documented BluOS port. A hostname must also resolve only to private or local addresses, so a name that picks up a DNS search domain cannot send the probe off the network. Loopback is allowed here because an administrator asked for that probe.
-- **Dependencies:** CI runs `npm audit` on every PR and fails on a moderate or worse runtime advisory, or a high or worse advisory anywhere in the tree. The publish job repeats the runtime audit, so a runtime advisory published after the merge still stops a release. OSV-Scanner covers the full tree.
+- **Dependencies:** CI runs `npm audit` on every PR and fails on a moderate or worse runtime advisory, or a high or worse advisory anywhere in the tree. The release workflow's build job repeats the runtime audit, so a runtime advisory published after the merge still stops a release. OSV-Scanner covers the full tree.
 
 ## Best Practices for Users
 
