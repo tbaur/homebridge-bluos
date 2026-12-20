@@ -15,7 +15,7 @@ flowchart LR
 
 `src/api/` is the wire. `src/devices/` is HomeKit. `src/platform.ts` is the join. Protocol facts live in [docs/PROTOCOL.md](docs/PROTOCOL.md), not here.
 
-`dist/` is committed so a git install works. CI fails if it drifts from `src/`. Run `npm run build` and commit `dist/` with every source change. There is no `prepare` script: it would dirty the tree on every `npm install`. `prepublishOnly` still rebuilds. Build with the locked dependencies (`npm ci`): a stale `node_modules` can emit different JavaScript.
+`dist/` is committed so a git install works. CI fails if it drifts from `src/`. Run `npm run build` and commit `dist/` with every source change. There is no `prepare` script: it would dirty the tree on every `npm install`. A release rebuilds from a clean `dist/` and fails if the result differs from the committed one. Build with the locked dependencies (`npm ci`): a stale `node_modules` can emit different JavaScript.
 
 The emitted JavaScript must not depend on which development typings are installed. Do not read a `const enum` from HAP-NodeJS at runtime: TypeScript copies a `const enum` member's number into the build, and whether HAP-NodeJS declares an enum `const` has changed between releases. Use a protocol constant instead, as `HAP_SERVICE_COMMUNICATION_FAILURE` in `settings.ts` does. If a development dependency bump still changes `dist/`, its Dependabot PR fails the drift check; run `npm run build` on that branch and push `dist/` to it.
 
