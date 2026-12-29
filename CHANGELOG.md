@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.4](https://github.com/tbaur/homebridge-bluos/compare/v2.1.3...v2.1.4) (2026-12-29)
+
+
+### Miscellaneous Chores
+
+* release 2.1.4 ([#102](https://github.com/tbaur/homebridge-bluos/issues/102)) ([e1f2d56](https://github.com/tbaur/homebridge-bluos/commit/e1f2d5646f445f06ede636efb6cbd2a719dc91a0))
+
 ## [2.1.3](https://github.com/tbaur/homebridge-bluos/compare/v2.1.2...v2.1.3) (2026-12-20)
 
 
