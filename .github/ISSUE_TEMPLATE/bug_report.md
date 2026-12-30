@@ -33,7 +33,7 @@ What happened instead?
 
 ## Logs
 
-Include the lines from startup and the ones around the problem. The log has the names, IP addresses and MAC addresses of your players in it, so replace those before you paste it.
+Include the lines from startup and the ones around the problem. Paste only this plugin's lines, because Homebridge prints your HomeKit setup code when it starts. The log has the names, IP addresses and MAC addresses of your players in it, so replace those before you paste it.
 
 <details>
 <summary>Click to expand logs</summary>
