@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.5](https://github.com/tbaur/homebridge-bluos/compare/v2.1.4...v2.1.5) (2026-12-30)
+
+
+### Bug Fixes
+
+* say in the settings that a scene can reboot a player ([#109](https://github.com/tbaur/homebridge-bluos/issues/109)) ([e6f769b](https://github.com/tbaur/homebridge-bluos/commit/e6f769b2da0c0e020a46c41a80ed9c0f9d0d9c3e))
+
 ## [2.1.4](https://github.com/tbaur/homebridge-bluos/compare/v2.1.3...v2.1.4) (2026-12-29)
 
 
