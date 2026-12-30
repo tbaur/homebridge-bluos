@@ -1,33 +1,35 @@
 # BluOS Custom Integration API: what this plugin relies on
 
-A reference for the subset of the API this plugin uses, and for the places where real hardware and the published specification disagree. Everything marked **verified** was measured against physical players: a NAD C658, a two-zone NAD CI S2, a Bluesound P430 soundbar and a battery-equipped portable, running BluOS firmware **4.16.6**. The reboot measurements were taken later, on a CI S2 running **4.16.22**, and say so where they appear. The recorded responses are committed under [`tests/fixtures`](../tests/fixtures), so the parser is tested against what the firmware actually sends, not against what the specification implies.
+This page describes the part of the API that this plugin uses, and the places where real hardware and the published specification disagree. Everything marked **verified** was measured on physical players with BluOS firmware **4.16.6**: a NAD C658, a two-zone NAD CI S2, a Bluesound P430 soundbar and a portable with a battery. The reboot measurements came later, on a CI S2 with **4.16.22**, and the text says so where they appear. The recorded responses are in [`tests/fixtures`](../tests/fixtures), so the parser is tested with what the firmware really sends, not with what the specification suggests.
 
-Specification references are to **Custom Integration API v1.7**.
+"The specification", or "spec", means **Custom Integration API v1.7**.
 
 ## Transport
 
 | Property | Value |
 | --- | --- |
 | Protocol | HTTP/1.1, plain text XML, no authentication |
-| Port | `11000` for a player; `11010`, `11020`, `11030` for the extra zones of a multi-zone chassis (spec §1). Port 80 is a separate, box-level web server carrying `/diagnostics` and `/reboot`, and is the only way to reach either |
+| Port | `11000` for a player, and `11010`, `11020`, `11030` for the extra zones of a multi-zone chassis (spec §1). Port 80 is a separate web server for the whole box. It serves `/diagnostics` and `/reboot`, and it's the only way to reach either |
 | Discovery | mDNS `_musc._tcp.local` (primary) and `_musp._tcp.local` (secondary zones) |
 
-There is no authentication of any kind. Anyone who can reach the port can change the volume, which is the security model the plugin inherits and cannot improve on; it is the reason nothing here is exposed beyond the LAN.
+There's no authentication of any kind. Anyone who can reach the port can change the volume. The plugin inherits that and can't improve on it, so nothing here is exposed beyond the LAN.
 
 ### Rate rules the API imposes
 
-Spec §2, phrased as requirements and not as advice:
+Spec §2 states these as requirements, not as advice:
 
-- **At least one second** between two consecutive requests for the *same resource*, "even if the first request returns in less than one second"
-- **At most one request every 30 seconds** when long-polling is not used
+- **At least one second** between two requests in a row for the *same resource*, "even if the first request returns in less than one second"
+- **At most one request every 30 seconds** if you don't use long-polling
 
-The first is enforced in `api/client.ts` and not at the call sites, so no caller can violate it by accident. The second rarely arises: every zone is long-polled, and a plain read happens only for the single cycle that follows a write, an address change or a failure, which the one-second rule already paces. A player that answers without an etag has nothing to long-poll with, so the poller then waits 30 seconds before its next plain read. The plugin adds two rules of its own: 100 ms between control calls to one endpoint, so a HomeKit scene touching several tiles cannot burst a player, and serialised writes per *chassis*, because the zones of a CI S2 are one box on one IP.
+`api/client.ts` enforces the first rule, not the code that calls it, so no caller can break it by accident. The second rule rarely matters, because the plugin long-polls every zone. The poller only makes a plain read when it has no etag to long-poll with: at the start, and for the one cycle after an address change, a reboot or a failed poll. The one-second rule already spaces those out. If a player answers without an etag, there's nothing to long-poll with, so the poller waits 30 seconds before its next plain read.
+
+The plugin adds two rules of its own. It leaves 100 ms between control calls to one endpoint, so a HomeKit scene that touches several tiles can't flood a player. And it sends the writes for one *chassis* one at a time, because the zones of a CI S2 are one box on one IP.
 
 ## `/SyncStatus`
 
-The state read. Volume, mute and grouping all come from here.
+This is where the plugin reads the state. Volume, mute and grouping all come from here.
 
-A recorded response from a NAD C658, complete apart from line wrapping. The wire form is one line, and the addresses and the MAC are pseudonymised, as everything in [`tests/fixtures`](../tests/fixtures) is:
+This response was recorded from a NAD C658. It's complete, but the lines are wrapped here, and the player sends it as one line. The addresses and the MAC were replaced with made-up ones, as in everything in [`tests/fixtures`](../tests/fixtures):
 
 ```xml
 <SyncStatus etag="9" syncStat="9" version="4.16.6" id="192.168.1.10:11000"
@@ -40,35 +42,37 @@ A recorded response from a NAD C658, complete apart from line wrapping. The wire
 | Attribute | Meaning |
 | --- | --- |
 | `volume` | `0`–`100`, or `-1` for a fixed-output player (spec §2.2) |
-| `db` | Current output in dB; `-100` means silence |
-| `muteVolume` | Level to return to on unmute. **Present only while muted** |
-| `muteDb` | dB to return to on unmute. Present only while muted |
-| `mac` | Chassis NIC. On a secondary zone, the zone's port is appended as a seventh colon-separated field |
-| `etag`, `syncStat` | Opaque state tokens; `etag` is what a long-poll passes back |
-| `id` | The `host:port` the player believes it is. `readSyncRole` compares `<master>` against it, falling back to the address the request was sent to, so a player reached by hostname still recognises its own `<master>` |
-| `brand`, `model`, `modelName`, `version` | Identity, published to HomeKit |
-| `<master>` | Present when this zone follows another; a group follower. Compare against `id`, since a zone can briefly report itself while regrouping |
-| `<slave>` | One per follower when this zone leads a group, carrying the follower's `id`, `port` and `name` |
-| `group` | Display string naming the group's members, e.g. `Zone Three+Zone Four`. Present on the leader only, and not used for any decision |
-| `<battery level="91" charging="false"/>` | Child element, only on players with a pack fitted |
+| `db` | Current output in dB. `-100` means silence |
+| `muteVolume` | The level to go back to on unmute. **Only there while muted** |
+| `muteDb` | The dB value to go back to on unmute. Only there while muted |
+| `mac` | The MAC of the chassis. On a secondary zone, the zone's port comes after it, as a seventh field separated by a colon |
+| `etag`, `syncStat` | Tokens that stand for the state. Their content doesn't tell you anything. A long poll passes back the `etag` |
+| `id` | The `host:port` that the player thinks it has. `readSyncRole` compares `<master>` with it, and with the address that the request went to, so a player you reach by hostname still recognises its own `<master>` |
+| `brand`, `model`, `modelName`, `version` | What the player is. HomeKit gets the brand and the model, but not this `version`. As the firmware revision, it gets the version of the plugin. The settings page shows the player's `version` |
+| `<master>` | There when this zone follows another one in a group. Compare it with `id`, because a zone can name itself for a moment while it regroups |
+| `<slave>` | One for each follower when this zone leads a group, with the follower's `id`, `port` and `name` |
+| `group` | Text that names the group's members, e.g. `Zone Three+Zone Four`. Only the leader has it, and the plugin doesn't use it to decide anything |
+| `<battery level="91" charging="false"/>` | A child element, only on players with a battery pack |
 
 ### Long-polling (verified)
 
-`GET /SyncStatus?timeout=<seconds>&etag=<etag>` holds the connection until the state changes or the window elapses.
+`GET /SyncStatus?timeout=<seconds>&etag=<etag>` keeps the connection open until the state changes or the time is up.
 
-- With a **current** etag, `timeout=15` held for **15.03 s** and returned the unchanged document
-- With a **stale** etag, the same request answered in **44 ms**
-- Held **per zone, not per chassis**: changing zone one's volume did not wake zone two's poll, so a multi-zone chassis needs one poll per zone
-- A control call on a separate TCP connection completes normally while a poll is being held, so writes need not interrupt reads
-- Right after a change, the player can answer one more request with the state from **before** it, etag included. After a volume write on a CI S2, a long poll from the old etag woke **25 ms** later with the new level, and a plain read sent 1 ms after that still returned the old level and the old etag
+- With a **current** etag, `timeout=15` held for **15.03 s** and returned the same document again
+- With a **stale** etag, the same request got an answer in **44 ms**
+- A poll waits **per zone, not per chassis**: changing the volume of zone one didn't wake the poll of zone two. So a multi-zone chassis needs one poll for each zone
+- A control call on a separate TCP connection works normally while a poll is waiting, so a write doesn't have to interrupt a read
+- Right after a change, the player can answer one more request with the state from **before** it, and with the old etag. After a volume write on a CI S2, a long poll with the old etag woke up **25 ms** later with the new level, and a plain read sent 1 ms after that still returned the old level and the old etag
 
-The plugin re-reads after a write with a long poll from the last `/SyncStatus` etag rather than a plain read, because that poll only answers once the player reports the write. Only a poller holding no etag, such as one recovering from a failed poll, reads plainly. Readings that arrive while a write is in flight are held back until it settles, and the latest is published only if no write result replaced it. The poll that follows any change can meet the same stale state, so a reading that brings back the etag it was just replaced by, within two seconds, is discarded once.
+After a write, the plugin reads again with a long poll from the last `/SyncStatus` etag, not with a plain read, because that poll only answers once the player reports the write. The poller only makes a plain read if it has no etag, for example after a failed poll.
 
-The plugin uses `timeout=100`. The specification recommends 180 s for `/SyncStatus` and forbids anything under 10 s. 100 s stays inside that envelope while halving the worst-case delay before an unplugged player's socket read times out. That timeout is how the plugin notices a silent disappearance, where the player stops answering without ever resetting the connection.
+Readings that arrive while a write is on its way are held back until the write is done. Then the plugin publishes the latest one, but only if no write result has replaced it. The poll after any change can run into the same old state. So if a reading brings back the etag that was just replaced, within two seconds, the plugin throws that reading away, once.
+
+The plugin uses `timeout=100`. The specification recommends 180 s for `/SyncStatus` and forbids anything under 10 s. 100 s stays within that, and it nearly halves the longest time before the read from an unplugged player times out. That timeout is how the plugin notices a player that goes silent without ever closing the connection.
 
 ### Mute is not what the specification suggests (verified)
 
-This is the finding that shaped the plugin's state handling. The same zone, in three states:
+This finding decided how the plugin handles state. Here's the same zone in three states:
 
 | State | `/SyncStatus` reports |
 | --- | --- |
@@ -76,28 +80,28 @@ This is the finding that shaped the plugin's state handling. The same zone, in t
 | **Muted** | `volume="0" db="-100" muteVolume="60" muteDb="-32.1"` |
 | **Level set to 0** | `volume="0" db="-100"` |
 
-Three consequences:
+This has three consequences:
 
-1. **`/SyncStatus` never sends a `mute` attribute at all.** Not `mute="0"` when unmuted, and not `mute="1"` when muted. `/Volume` sends one; `/SyncStatus` does not
-2. `volume="0"` and `db="-100"` are **identical** in the muted and the level-zero cases, so neither can be used to detect mute. Inferring mute from `db` would switch the mute tile on whenever a user dragged the slider to zero
-3. The only distinguishing signal is `muteVolume`/`muteDb`, which the firmware publishes **exclusively while muted**
+1. **`/SyncStatus` never sends a `mute` attribute at all.** It doesn't send `mute="0"` when unmuted, or `mute="1"` when muted. `/Volume` sends one, but `/SyncStatus` doesn't
+2. `volume="0"` and `db="-100"` are **identical** when the zone is muted and when its level is zero, so you can't use either one to detect mute. If the plugin used `db`, the mute tile would turn on whenever somebody dragged the slider to zero
+3. Only `muteVolume`/`muteDb` tell the two apart. The firmware sends them **only while muted**
 
-So mute is inferred from the presence of the remembered pre-mute level. See `readMuted` in `api/sync-status.ts`, and the `*-muted` and `*-level-zero` fixtures that pin both cases.
+So the plugin treats a zone as muted when it reports the level from before the mute. See `readMuted` in `api/sync-status.ts`. The `*-muted` and `*-level-zero` fixtures test both cases.
 
 ### Multi-zone identity (verified)
 
-On a two-zone CI S2, both zones report the same chassis NIC, but the secondary appends its own port:
+On a two-zone CI S2, both zones report the MAC of the same chassis, but the secondary one adds its own port:
 
 | Zone | Endpoint | `mac` as reported |
 | --- | --- | --- |
 | One | `:11000` | `90:56:82:00:00:02` |
 | Two | `:11010` | `90:56:82:00:00:02:11010` |
 
-The MAC alone is therefore ambiguous across zones. Identity is derived as `MAC:port` (`api/identity.ts`), using the zone's own control port, which is stable across firmware updates and DHCP lease changes alike.
+So the MAC alone doesn't tell you which zone it is. The plugin uses `MAC:port` as the identity (`api/identity.ts`), with the zone's own control port. That stays the same after a firmware update, and after a DHCP lease change.
 
 ## `/Volume`
 
-The write, and a second read.
+This is how the plugin sets volume and mute. You can also read from it.
 
 ```
 GET /Volume?level=35&tell_slaves=0     → set this zone to 35, and nothing else
@@ -110,27 +114,27 @@ GET /Volume                            → read
 <volume db="-42" offsetDb="0" mute="0" etag="4f3722e3..." source="Endpoint">41</volume>
 ```
 
-The level is the element's **text content**, not an attribute. `/SyncStatus` is the other way: there it is an attribute. `mute` *is* present here, in both states.
+The level is the **text** inside the element, not an attribute. In `/SyncStatus` it's the reverse: there, the level is an attribute. Here, `mute` *is* there, whether the zone is muted or not.
 
 ### `mute=1` mutes (verified), and the spec's parameter table is wrong
 
-Spec §3.1's parameter table states the inverse mapping. Sections 3.4 and 3.5, the response attribute tables, and the hardware all agree with the mapping used here: writing `mute=1` produced `mute="1" muteVolume="72"` on a real player. Writing `mute=0` restored the level. The plugin follows the hardware.
+The parameter table in spec §3.1 says the opposite. But sections 3.4 and 3.5, the tables of response attributes, and the hardware all agree with what the plugin does. On a real player, writing `mute=1` gave `mute="1" muteVolume="72"`, and writing `mute=0` brought the level back. The plugin follows the hardware.
 
 ### `tell_slaves` is always sent explicitly, and follows the zone's role
 
-The parameter decides whether a change propagates to the players grouped under this one. The plugin never leaves it to the firmware's default, because the right answer depends on what the zone currently is:
+This parameter decides whether a change also goes to the players grouped under this one. The plugin never leaves it to the firmware's default, because the right answer depends on what the zone is at that moment:
 
 | Zone's `syncRole` | Sent | Reasoning |
 | --- | --- | --- |
-| `primary` (leads a group) | `tell_slaves=1` | While the group exists, the leader's tile *is* the group's control, which is how the BluOS app's own slider behaves |
-| `secondary` (follows one) | `tell_slaves=0` | A tile labelled one room must not change the room leading it |
-| `standalone` | `tell_slaves=0` | Nothing to propagate to |
+| `primary` (leads a group) | `tell_slaves=1` | While the group exists, the leader's tile *is* the control for the group. The BluOS app's own slider works the same way |
+| `secondary` (follows one) | `tell_slaves=0` | A tile named after one room must not change the room that leads it |
+| `standalone` | `tell_slaves=0` | There's nobody to pass it on to |
 
-The role comes from the last `/SyncStatus`, so ungrouping takes effect on the next poll with no bookkeeping. The same rule applies to mute and to volume presets: they are all "put this room at this level", and one of them reaching the group while another did not would be indefensible.
+The role comes from the last `/SyncStatus`. If you break up a group, the next poll picks that up, and the plugin doesn't have to keep track of anything. The same rule applies to mute and to volume presets. They all mean "put this room at this level", so it would make no sense if one of them reached the group and another didn't.
 
 ### Grouping as reported (verified)
 
-Recorded from two zones of one CI S2 while grouped, on firmware 4.16.6. The leader lists one `<slave>` per follower and gains a display-only `group` attribute:
+These were recorded from two zones of one CI S2 while they were grouped, on firmware 4.16.6. The leader lists one `<slave>` for each follower, and gets a `group` attribute that's only for display:
 
 ```xml
 <SyncStatus etag="101" id="192.168.1.14:11000" volume="60"
@@ -140,7 +144,7 @@ Recorded from two zones of one CI S2 while grouped, on firmware 4.16.6. The lead
 </SyncStatus>
 ```
 
-The follower names its leader, with the port as an attribute instead of in the text:
+The follower names its leader. The port is an attribute here, not part of the text:
 
 ```xml
 <SyncStatus etag="108" id="192.168.1.14:11010" volume="60"
@@ -149,14 +153,14 @@ The follower names its leader, with the port as an attribute instead of in the t
 </SyncStatus>
 ```
 
-Both are pinned as fixtures. Two details worth noting:
+Both are fixtures. Two details matter:
 
-- Grouping is per zone, not per chassis. These two zones share a NIC and a MAC, and one leads the other, so nothing about identity or write scope can be derived from the MAC alone.
-- The follower keeps reporting **its own** volume while grouped (60 here, independent of the leader's), which is the behaviour `/Status` does not have.
+- Grouping is per zone, not per chassis. These two zones share a network card and a MAC, and one leads the other. So the MAC alone can't tell you which zone it is, or how far a write goes.
+- The follower keeps reporting **its own** volume while it's grouped (60 here, independent of the leader's). `/Status` doesn't do that.
 
 ### `zoneMaster="true"` is not grouping
 
-A Bluesound player advertises stereo-pairing options as children:
+A Bluesound player lists its stereo-pairing options as children:
 
 ```xml
 <zoneOptions>
@@ -165,17 +169,17 @@ A Bluesound player advertises stereo-pairing options as children:
 </zoneOptions>
 ```
 
-This is a pairing option and says nothing about groups. A loose attribute lookup will see `zoneMaster` as `master`, whether it matches case-insensitively or by substring, and that turns every paired speaker into a group follower. A fixture pins that such a player reads as `standalone`. A regex in `scripts/grouping.js` made exactly this mistake, which is what caught it.
+This is about pairing, and says nothing about groups. If a lookup for `master` ignores case, or matches part of a name, it also finds `zoneMaster`, and then every paired speaker looks like a group follower. A fixture checks that such a player reads as `standalone`. A regex in `scripts/grouping.js` made exactly this mistake, and that's how the problem was found.
 
 ### The player's answer is authoritative
 
-A player clamps the requested level into its own configured dB range, so the response can differ from the request. The plugin adopts what the response says. It never optimistically shows what it asked for.
+A player moves the level you ask for into its own configured dB range, so the answer can be different from the request. The plugin uses what the answer says. It never shows the level it asked for before the player has confirmed it.
 
-This is also why the plugin has no maximum-volume setting of its own. Level 100 is not an absolute loudness: it is the top of whatever range the player is configured for, set per player in the BluOS app. A ceiling configured there is enforced by the player itself, for every controller including this one, and it cannot be bypassed by a HomeKit automation or a Siri phrase. A second ceiling here would only be able to lie about the first.
+This is also why the plugin has no maximum volume of its own. Level 100 isn't a fixed loudness. It's the top of the range that the player is set to, and you set that range for each player in the BluOS app. The player itself enforces the limit, for every controller including this one, so a HomeKit automation or a Siri phrase can't get past it. A second limit here could only say something wrong about the first.
 
 ## `/reboot`: the one command that is not a GET
 
-Restarts a player. It is the only write in the whole API that uses POST, the only one that answers HTML instead of XML, and the only one addressed without a BluOS port. That is why `api/http.ts` carries a second method for it alone, and why `BluOSClient.reboot` takes a host instead of an endpoint.
+This restarts a player. It's the only write in the whole API that uses POST, the only one that answers with HTML instead of XML, and the only one that you send without a BluOS port. That's why `api/http.ts` has a second method just for it, and why `BluOSClient.reboot` takes a host instead of an endpoint.
 
 ```
 POST http://192.168.1.14/reboot
@@ -186,7 +190,7 @@ noheader=0&yes=1
 
 ### Served on port 80, so reboot is per box (verified)
 
-Reboot lives on the box's own web server, alongside `/diagnostics`, and not on the per-zone control API. Every path below was probed with a plain `GET` on a CI S2 running firmware **4.16.22**, which settles the addressing without restarting anything:
+The box's own web server handles reboot, together with `/diagnostics`. The control API of each zone doesn't. Each path below was tried with a plain `GET` on a CI S2 with firmware **4.16.22**. That shows where reboot is without restarting anything:
 
 | Path | Port 80 | 11000 | 11010 |
 | --- | --- | --- | --- |
@@ -195,15 +199,15 @@ Reboot lives on the box's own web server, alongside `/diagnostics`, and not on t
 | `/diagnostics` | 200 | 404 | 404 |
 | `/SyncStatus` | 404 | 200 | 200 |
 
-Port 80 is one server per chassis: the two zones of a CI S2 share it exactly as they share `/diagnostics`. **A reboot therefore restarts every zone behind an address, and cannot be aimed at one of them.** This is the one place where BluOS is not per zone. Grouping, volume, mute and the long-poll etag all live per zone on 11000/11010, while reboot sits on the box-level server. Spec v1.7 and [`tbaur/bluos-controller`](https://github.com/tbaur/bluos-controller) both address it without a port, and both are right to.
+Each chassis has one server on port 80. The two zones of a CI S2 share it, just as they share `/diagnostics`. **So a reboot restarts every zone behind an address, and you can't aim it at one of them.** This is the one place where BluOS doesn't work per zone. Grouping, volume, mute and the long-poll etag belong to each zone, on 11000/11010, while reboot belongs to the server for the whole box. Spec v1.7 and [`tbaur/bluos-controller`](https://github.com/tbaur/bluos-controller) both leave out the port, and both are right.
 
-Two consequences for this plugin: reboot targets are de-duplicated on **host**, since a second request would land on a box already going down, and the per-player reboot switch warns at startup when other configured players share its address.
+This has two consequences for the plugin. It sends only one reboot to each **host**, because a second request would reach a box that's already going down. And a player's reboot switch logs a warning at startup if other configured players share its address.
 
-**There is no soft reboot.** `POST /Reboot` with `soft=1`, the second command `bluos-controller` offers, returns 404 on every port: the path does not exist on this firmware, so it cannot be doing anything whatever it appears to do. The row stays in the table above so the next person does not go looking for it.
+**There's no soft reboot.** `POST /Reboot` with `soft=1`, the second command that `bluos-controller` offers, returns 404 on every port. The path doesn't exist on this firmware, so the command can't be doing anything, whatever it seems to do. The row stays in the table above so that the next person doesn't go looking for it.
 
 ### The confirmation form is where the body comes from
 
-`GET /reboot` on port 80 serves a "Reboot now?" page, and its form is the authority on what to POST:
+`GET /reboot` on port 80 shows a page that asks "Reboot now?". The form on that page tells you what to POST:
 
 ```html
 <form action="/reboot" data-ajax="false" method="POST">
@@ -213,11 +217,11 @@ Two consequences for this plugin: reboot targets are de-duplicated on **host**, 
 </form>
 ```
 
-`yes` arms it and `no` cancels, so a bare POST does nothing. The plugin sends `noheader=0&yes=1`, which is what pressing "Yes" in a browser sends.
+`yes` confirms the reboot and `no` cancels it, so a POST with neither does nothing. The plugin sends `noheader=0&yes=1`, which is what a browser sends when you press "Yes".
 
 ### What a reboot looks like from outside (verified)
 
-Measured on a CI S2 at 4.16.22, sending the form above:
+Measured on a CI S2 with 4.16.22, sending the form above:
 
 | Reading | Before | After |
 | --- | --- | --- |
@@ -226,52 +230,54 @@ Measured on a CI S2 at 4.16.22, sending the form above:
 | `:11000` | answering | down 18s, then back |
 | `:11010` | answering | down 18s, then back |
 
-The uptime reset is what makes this a hardware reboot and not a service restart. The zones returning together is what confirms that one call covers the box.
+The uptime started again from zero, so this was a hardware reboot, not only a restart of a service. The zones came back together, which confirms that one call covers the box.
 
 ### Re-checking it
 
-[`scripts/reboot.js`](../scripts/reboot.js) sends one candidate per run and uses uptime as the arbiter, because a 200 proves nothing on its own: a request that answers cleanly while uptime keeps counting up has done nothing.
+[`scripts/reboot.js`](../scripts/reboot.js) sends one kind of request in each run, and uses the uptime to decide whether it worked. A 200 proves nothing by itself: if a request gets a clean answer but the uptime keeps counting up, the request did nothing.
 
 ```bash
 node scripts/reboot.js --host 192.168.1.14:11010 --variant hard-noport --watch 11000,11010 --confirm
 ```
 
-Two things the script has to get right. Each one produces a confident wrong answer if you get it wrong.
+The script has to get two things right. If it gets either one wrong, you get a wrong answer that looks certain.
 
-1. Uptime is compared as a **number**. It climbs while the probe watches, so only a decrease means a restart.
-2. The reading afterwards is **retried**. Port 80 comes back later than the control ports do, so a single read lands while the web server is still starting and reports "unknown". Unknown is not the same as unchanged.
+1. It compares uptime as a **number**. The uptime goes up while the script watches, so only a decrease means a restart.
+2. It **retries** the reading afterwards. Port 80 comes back later than the control ports, so a single read can come while the web server is still starting, and then the answer is "unknown". Unknown isn't the same as unchanged.
 
 ### A rebooting player will not answer cleanly
 
-The plugin treats a lost connection as **success** when the request had already reached the socket, and as failure when it had not. This is the only call where that is safe. A player that is restarting cannot finish answering, so insisting on a clean response would report failure exactly when the command worked.
+If the plugin loses the connection after the whole request went out, it counts that as **success**. If it loses the connection before that, it counts it as a failure. This is the only call where that's safe. A player that's restarting can't finish its answer, so if the plugin insisted on a clean one, it would report a failure exactly when the command worked.
 
-`ConnectionError.delivered` draws the line, and it requires both a completed TCP connection and a fully written request. Node emits `finish` on a request whose socket never connected, so `finish` on its own would claim delivery for a player that never heard anything.
+`ConnectionError.delivered` tells the two apart. It needs both a completed TCP connection and a fully written request. Node emits `finish` even for a request whose socket never connected, so `finish` alone would count a request as delivered when the player never heard anything.
 
-The timeout is short (3 s) for the same reason: waiting longer only delays the point at which a half-finished exchange is accepted. `bluos-controller` uses 2 s and prints "Sent (No Ack)".
+The timeout is short (3 s) for the same reason: waiting longer only delays the moment when the plugin accepts a half-finished exchange. `bluos-controller` uses 2 s and prints "Sent (No Ack)".
 
 ### Reboot is not serialised per chassis
 
-Every other write in this plugin is serialised by host, because volume and mute are rapid and repeated, and one HomeKit scene can touch several tiles on one IP at once. Reboot is one request per box per press, so it skips that lock. Holding it would only mean that a box which dies mid-response makes whatever queued behind it wait out the whole timeout. The one-second same-resource gap still applies, keyed on the host, and that is what paces a second press.
+The plugin sends all its other writes to a host one at a time, because volume and mute changes come fast and repeatedly, and one HomeKit scene can touch several tiles on one IP at once. A reboot is one request per box per press, so it skips that lock. With the lock, if a box died in the middle of its answer, everything queued behind it would have to wait for the whole timeout. The one-second gap for the same resource still applies to each host, and that's what spaces out a second press.
 
 ## Discovery
 
-mDNS, browsing two service types:
+The plugin uses mDNS, and looks for two service types:
 
 | Service | Advertised by |
 | --- | --- |
 | `_musc._tcp.local` | Primary players |
 | `_musp._tcp.local` | Secondary zones of a multi-zone chassis (spec appendix §13.1, LSDP class `0x0003`) |
 
-A zone is usable once its `SRV` record (for the port) and a **local** IPv4 address are both known; the address comes from an `A` record when one is offered and otherwise from the responder's own source address. Public IPv4 and loopback advertisements are ignored, so a packet on the LAN cannot steer verify at Homebridge itself or at an off-network host. `TXT` records carry `model`, `version`, `mac` and `zs`, but secondary zones **omit `mac`**. That is why identity is always confirmed by reading `/SyncStatus`, and never trusted from the advertisement alone.
+The plugin can use a zone once it knows the port, from the `SRV` record, and a **local** IPv4 address. The address comes from an `A` record if there is one, and otherwise it's the address that the answer came from. The plugin ignores public IPv4 and loopback addresses, so a packet on the LAN can't make it contact Homebridge itself or a host outside the network.
 
-**LSDP** (UDP 11430) is documented as an alternative and was tried first: it failed repeatedly against this fleet, while mDNS answered reliably. mDNS is therefore the only discovery path, with manual address entry as the fallback for networks that filter multicast.
+`TXT` records have `model`, `version`, `mac` and `zs`, but secondary zones **leave out `mac`**. That's why the plugin always reads `/SyncStatus` to confirm a player's identity, and never trusts the advertisement alone.
+
+**LSDP** (UDP 11430) is documented as an alternative, and was tried first. It failed repeatedly with these players, while mDNS answered reliably. So discovery only uses mDNS, and if your network filters multicast, you can enter the address yourself.
 
 ## What this plugin does not use yet
 
-`/Status`, `/Play`, `/Pause`, `/Skip`, `/Back`, `/Presets`, `/Browse`, `/AddSlave` and `/RemoveSlave` are unused today. `/diagnostics` is read by `scripts/reboot.js` but not by the plugin. Grouping is read and respected today; forming and breaking groups (`/AddSlave`, `/RemoveSlave`) and transport are on the [roadmap](README-DETAILED.md#roadmap). Browsing, queue editing and artwork are not planned: HomeKit cannot render them, and a second controller with its own idea of that state is worse than none. See the [scope note](README-DETAILED.md#scope).
+The plugin doesn't use `/Status`, `/Play`, `/Pause`, `/Skip`, `/Back`, `/Presets`, `/Browse`, `/AddSlave` or `/RemoveSlave` today. `scripts/reboot.js` reads `/diagnostics`, but the plugin doesn't. The plugin reads grouping and respects it today. Forming and breaking groups (`/AddSlave`, `/RemoveSlave`) and playback control are on the [roadmap](README-DETAILED.md#roadmap). Browsing, queue editing and artwork aren't planned, because HomeKit can't show them, and a second controller with its own idea of that state is worse than none. See the [scope note](README-DETAILED.md#scope).
 
 ## Sources
 
 - BluOS Custom Integration API v1.7 (§1 ports, §2 polling and rate rules, §2.2 fixed volume, §3.1/3.4/3.5 `/Volume`, appendix §13.1 LSDP classes)
-- Measurements against NAD C658, NAD CI S2 (both zones), Bluesound P430 and a battery-equipped portable on firmware 4.16.6, and reboot on a CI S2 at 4.16.22
+- Measurements on a NAD C658, a NAD CI S2 (both zones), a Bluesound P430 and a portable with a battery, on firmware 4.16.6, and of reboot on a CI S2 with 4.16.22
 - Recorded responses: [`tests/fixtures`](../tests/fixtures)

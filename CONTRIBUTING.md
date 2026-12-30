@@ -1,10 +1,10 @@
 # Contributing to homebridge-bluos
 
-Thank you for your interest in contributing! This guide will help you get started.
+Thanks for helping out. This page shows you how to get started.
 
 ## Getting Started
 
-You need **Node.js 22, 24 or 26** (the version range the plugin declares in `engines`). CI runs the test suite on Node 22, 24 and 26, so anything you land must pass on all three.
+You need **Node.js 22, 24 or 26**, the versions that the plugin lists under `engines`. CI runs the tests on Node 22, 24 and 26, so your change must pass on all three.
 
 1. Fork the repository
 2. Clone your fork:
@@ -31,78 +31,78 @@ npx tsc --noEmit -p tsconfig.test.json  # src + tests
 ### Code Style
 
 - Use `const`/`let`, never `var`
-- Use async/await over raw Promises
-- Add JSDoc comments for public functions
-- Follow existing code patterns
+- Prefer async/await to raw Promises
+- Add a JSDoc comment to each public function
+- Follow the patterns in the code around you
 
 ### Making Changes
 
-1. Create a feature branch:
+1. Create a branch for your change:
    ```bash
    git checkout -b feat/your-feature-name
    ```
-2. Make your changes
-3. Add/update tests
-4. Ensure all tests pass: `npm test` (coverage must stay >= 80%)
-5. Ensure linting passes: `npm run lint`
-6. Rebuild and commit the compiled output: `npm run build`, then commit any changes under `dist/`. `dist/` is intentionally tracked in git so installing from a git URL works, and CI fails if it drifts from `src/`.
-7. Commit with a descriptive message
+2. Make your change
+3. Add or update tests
+4. Make sure all the tests pass: `npm test` (coverage must stay at 80% or more)
+5. Make sure the linter passes: `npm run lint`
+6. Run `npm run build`, then commit any changes under `dist/`. `dist/` is in git on purpose, so that you can install the plugin from a git URL, and CI fails if it doesn't match `src/`.
+7. Commit with a message that says what you changed
 
 ### Commit Messages
 
-Follow [Conventional Commits](https://www.conventionalcommits.org). PR titles drive automated releases via release-please, so use prefixes like:
+Use [Conventional Commits](https://www.conventionalcommits.org). release-please makes the releases from the PR titles, so start the title with one of these:
 
-- `feat:` - New feature (a minor release)
-- `fix:` / `perf:` - Bug fix or speed-up (a patch release)
-- `docs:` / `test:` / `refactor:` / `chore:` / `ci:` - no release
+- `feat:` for a new feature (a minor release)
+- `fix:` / `perf:` for a bug fix or a speed-up (a patch release)
+- `docs:` / `test:` / `refactor:` / `chore:` / `ci:` for anything that makes no release
 
 Example: `feat: expose a battery sensor for portable players`
 
 ## Pull Request Process
 
-1. Update documentation if needed
-2. Ensure CI passes (build, lint, typecheck, tests, `dist/` in sync)
-3. Request review from maintainers
+1. Update the documentation if your change needs it
+2. Make sure CI passes (build, lint, typecheck, tests, `dist/` in sync)
+3. Ask the maintainers for a review
 
-> `CHANGELOG.md` is generated automatically by release-please from your Conventional Commit and PR titles. Do not edit it by hand. See [RELEASING.md](RELEASING.md).
+> release-please writes `CHANGELOG.md` from your Conventional Commit and PR titles, so don't edit it by hand. See [RELEASING.md](RELEASING.md).
 
 ### PR Checklist
 
-- [ ] Tests added/updated
-- [ ] Linting passes
-- [ ] `dist/` rebuilt and committed (`npm run build`)
-- [ ] Documentation updated
-- [ ] Descriptive PR title (Conventional Commits)
+- [ ] I added or updated tests
+- [ ] The linter passes
+- [ ] I rebuilt `dist/` and committed it (`npm run build`)
+- [ ] I updated the documentation
+- [ ] The PR title says what changed (Conventional Commits)
 
 ## Adding a Capability
 
-New accessories are welcome. The plugin is meant to cover everything about a BluOS player that HomeKit can express well, and the [roadmap](docs/README-DETAILED.md#roadmap) is a list of openings, not a closed plan. See [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-capability) for the mechanics and [docs/PROTOCOL.md](docs/PROTOCOL.md) for the API surface already mapped. Three things are worth knowing before you start:
+New accessories are welcome. The plugin is meant to cover everything about a BluOS player that HomeKit can express well, and the [roadmap](docs/README-DETAILED.md#roadmap) is a list of things you can pick up, not a closed plan. [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-capability) explains the steps, and [docs/PROTOCOL.md](docs/PROTOCOL.md) describes the part of the API that's already mapped. Three things are good to know before you start:
 
-- **The test is whether HomeKit expresses it well, not whether the API offers it.** A tile, a scene, an automation trigger or a spoken command is a good fit. Browsing a library, editing a queue or showing artwork is not: HomeKit cannot render any of it, so the result would be a worse version of the BluOS app. A PR in that direction will be declined on those grounds, not on quality. Please open an issue first if you are unsure which side of the line something falls on.
-- **Verify against hardware.** Where the specification and a real player disagree, the player wins. Record the measurement in `docs/PROTOCOL.md` and add a fixture under `tests/fixtures/` if the response shape is new. `scripts/` has the tools: `smoke.js` to check the whole path, `capture-fixture.js` to record a response, and `pseudonymise.js` to strip your addresses, MAC addresses and room names before you commit one. **Never commit a raw capture.** A fixture guard will fail the build, but the point is not to get that far.
-- **Do not break someone's rooms.** Accessory identity is what keeps a tile attached to its room, scenes and automations. Adding a capability must not change the identity of an existing accessory. If it needs to, say so explicitly in the PR, so it can be handled as a migration and not as a surprise.
+- **What counts is whether HomeKit can express it well, not whether the API offers it.** A tile, a scene, an automation trigger or a voice command is a good fit. Browsing a library, editing a queue or showing artwork isn't. HomeKit can't show any of that, so the result would be a worse version of the BluOS app. A PR like that will be declined for that reason, not because of its quality. If you aren't sure whether something fits, please open an issue first.
+- **Test on real hardware.** If the specification and a real player disagree, the player wins. Write the measurement down in `docs/PROTOCOL.md`, and if the response has a new shape, add a fixture under `tests/fixtures/`. The tools are in `scripts/`: `smoke.js` checks the whole path, `capture-fixture.js` records a response, and `pseudonymise.js` replaces the addresses, MAC addresses and room names that you list, before you commit one. **Never commit a raw capture.** A test fails if the repository has an IP or MAC address that isn't on its list of allowed ones. But it can't recognise a room name, and it allows every address that starts with `192.168.1.`, even if it's your real one. So don't rely on it.
+- **Don't break anyone's rooms.** An accessory's identity is what keeps its tile in its room, scenes and automations. A new capability must not change the identity of an existing accessory. If yours has to, say so clearly in the PR, so that it can be handled as a migration and doesn't come as a surprise.
 
 ## Reporting Bugs
 
-Use the GitHub issue template. Include:
+Use the GitHub issue template, and include:
 - Homebridge version
 - Plugin version
 - Node.js version
-- Steps to reproduce
-- Expected vs actual behavior
-- Relevant logs
+- How to reproduce the problem
+- What you expected, and what happened instead
+- The log lines that show it
 
 ## Feature Requests
 
 Open an issue with:
-- Clear description of the feature
-- Use case / why it's needed
-- Any implementation ideas
+- A clear description of the feature
+- What you'd use it for
+- Any ideas you have for how to build it
 
 ## Questions?
 
-Check [existing issues](https://github.com/tbaur/homebridge-bluos/issues) first, and open a new one if your question is not already covered.
+Look through the [existing issues](https://github.com/tbaur/homebridge-bluos/issues) first. If your question isn't there, open a new one.
 
 ---
 
-Thank you for contributing! 🎉
+Thanks for contributing.
