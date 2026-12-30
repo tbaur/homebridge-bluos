@@ -38,7 +38,7 @@ HomeKit is better at tiles, scenes, automations and voice commands, so those are
 
 **Battery.** The charge level, whether it's charging, and a low-battery warning, for players with a battery pack (PULSE FLEX with BP100, PULSE M). The Home app can't show a Battery accessory by itself, so the battery goes on the volume tile, or on the mute tile if there's no slider. If a player has neither of those, the battery still gets its own tile, but the Home app keeps saying Not Supported for that one.
 
-**Reboot switch.** Reboots the player. Turning it off does nothing, so "turn everything off", or a scene that turns it off, can't reboot your stereo. You can still press it while the player shows No Response, which is exactly when you need it.
+**Reboot switch.** Turning it on reboots the player, also when a scene or an automation turns it on. Turning it off does nothing, so "turn everything off", or a scene that turns it off, can't reboot your stereo. You can still press it while the player shows No Response, which is exactly when you need it.
 
 The tile stays on while the plugin sends the request, then goes off again. If you press it while a restart is still going on, the plugin ignores the press and doesn't send a second request. Nothing serves the reboot page while a box starts up, so that request could only fail, and the log would say that the reboot didn't work.
 
@@ -50,7 +50,7 @@ On a multi-zone chassis, it reboots every zone. The box's own web server handles
 
 ### For the whole install
 
-**Reboot all.** Off by default. One switch that reboots **every BluOS player it can find on the network**, not only the ones in your configuration. It looks for players with mDNS and adds the ones you've configured, so it still reaches those if your network filters multicast.
+**Reboot all.** Off by default. One switch that reboots **every BluOS player it can find on the network**, not only the ones in your configuration. It looks for players with mDNS and adds the ones you've configured, so it still reaches those if your network filters multicast. A scene or an automation that turns it on reboots all of them too. Turning it off does nothing.
 
 The info log shows a count (`found 2 device(s), 3 player(s)`), then `2 of 2 device(s) rebooted`. Before the plugin sends anything, the debug log names every box and the players on it. One press sends one reboot to each box, so a multi-zone chassis reboots once and takes all of its zones with it. If a box can't be reached, you see a warning (`could not reboot`), and the others still reboot.
 
@@ -322,7 +322,7 @@ The order depends on how well HomeKit can express each feature, not on how much 
 6. **A zone on a multi-zone chassis is missing.** Check the port. Zone two is 11010, not 11000
 7. **The volume moved but the slider didn't, for a second.** A change made on the player has to come back through the long poll first. A change made in HomeKit shows right away
 8. **One zone's slider moved several rooms.** That zone leads a BluOS group at the moment, so its followers move with it, just as they do with its slider in the BluOS app. If you ungroup it in the BluOS app, it moves alone again
-9. **The reboot switch turns itself off.** It's meant to. It's a button: it stays on while the plugin sends the request, then goes off again. Turning it off yourself does nothing, so "turn everything off", or a scene that turns it off, can't reboot your stereo
+9. **The reboot switch turns itself off.** It's meant to. It's a button: it stays on while the plugin sends the request, then goes off again. Turning it off yourself does nothing, so "turn everything off", or a scene that turns it off, can't reboot your stereo. A scene or an automation that turns it on does reboot the player
 10. **Reboot All rebooted a player you didn't configure.** It's meant to, and that's why it's off by default. It sweeps the network as well as using `devices[]`. The info log shows a count (`found … device(s), … player(s)`), and the debug log lists every player by name and address
 11. **A reboot switch rebooted the room next door.** That's normal on a multi-zone chassis such as a CI S2. The box's own web server serves `/reboot`, not the zone's control port, so there's no way to reboot one zone of a shared box. At startup, the plugin logs a warning that names the other rooms
 12. **A reboot press seems to be ignored.** Look for `a restart is already under way` or `is already restarting`. The plugin doesn't repeat a restart that's still going on. Nothing serves `/reboot` while a box starts up, so a second request could only fail, and the log would say that the reboot didn't work. The switch sends again after 90 seconds, or sooner if the player has gone quiet and answered again
@@ -338,7 +338,7 @@ HomeKit has no speaker volume control that the Home app can show, so every plugi
 
 The plugin talks to the players in your configuration, and to the ones it finds on your network with mDNS. There's no cloud, no account and no password to store. But the BluOS API has no authentication at all, so anyone who can reach a player on your network can already control it. What you need to protect is your network, not the plugin.
 
-The plugin reads responses with its own XML reader, which limits size, depth and the number of elements, instead of a general-purpose parser. It cleans up any outside text before it goes into a log line. Before it contacts an address you entered in the settings, it checks the address, and if that's a hostname, also what the name resolves to. See [SECURITY.md](../SECURITY.md).
+The plugin reads responses with its own XML reader, which limits size, depth and the number of elements, instead of a general-purpose parser. It cleans up any outside text before it goes into a log line. When you add a player by address in the settings page, the plugin checks the address before it contacts it, and if you entered a hostname, it also checks what the name resolves to. See [SECURITY.md](../SECURITY.md).
 
 ## Quality
 

@@ -14,13 +14,13 @@ Browsing, search, queues and artwork stay in the BluOS app, because HomeKit can'
 - **Mute switch:** when you unmute, you get back the level the player remembered
 - **Volume presets:** one switch for each exact level you choose. Siri can use them by name
 - **Battery:** level, charging and low battery, on the volume tile, or on the mute tile if there's no slider. If a player has neither of those, the battery gets its own tile, but the Home app can't show that one
-- **Reboot switch:** it turns itself off again. Turning it off yourself does nothing, so a scene that turns everything off can't reboot your stereo. You can still press it when the player has stopped answering
+- **Reboot switch:** it turns itself off again. Turning it off yourself does nothing, so a scene that turns everything off can't reboot your stereo. But a scene or an automation that turns it on does reboot the player. You can still press it when the player has stopped answering
 - **Grouping-aware:** if a zone leads a BluOS group, its tile moves the whole group, just as in the BluOS app
 - **Multi-zone chassis:** each zone of a NAD CI S2 or CI 580 is its own player, on its own port
 
 ### For the whole install
 
-- **Reboot all:** off by default. One switch that reboots every BluOS player it can find on the network. The info log shows a count (`found 2 device(s), 3 player(s)`), and the debug log names each box
+- **Reboot all:** off by default. One switch that reboots every BluOS player it can find on the network, even the ones that aren't in your configuration. The info log shows a count (`found 2 device(s), 3 player(s)`), and the debug log names each box
 
 ### Reliability
 

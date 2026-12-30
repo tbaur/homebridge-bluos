@@ -33,6 +33,8 @@ What happened instead?
 
 ## Logs
 
+Include the lines from startup and the ones around the problem. The log has the names, IP addresses and MAC addresses of your players in it, so replace those before you paste it.
+
 <details>
 <summary>Click to expand logs</summary>
 
@@ -51,7 +53,7 @@ curl -s "http://PLAYER-IP:11000/SyncStatus"
 curl -s "http://PLAYER-IP:11000/Volume"
 ```
 
-You can take out addresses and player names. Please leave the `volume`, `db`, `muteVolume`, `mute` and `etag` values as they are, because those are the ones that matter.
+Before you paste the answers, take out the IP addresses, MAC addresses and player names. Please leave the `volume`, `db`, `muteVolume`, `mute` and `etag` values as they are, because those are the ones that matter.
 
 ## Additional Context
 Anything else that could help.

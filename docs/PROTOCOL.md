@@ -48,7 +48,7 @@ This response was recorded from a NAD C658. It's complete, but the lines are wra
 | `mac` | The MAC of the chassis. On a secondary zone, the zone's port comes after it, as a seventh field separated by a colon |
 | `etag`, `syncStat` | Tokens that stand for the state. Their content doesn't tell you anything. A long poll passes back the `etag` |
 | `id` | The `host:port` that the player thinks it has. `readSyncRole` compares `<master>` with it, and with the address that the request went to, so a player you reach by hostname still recognises its own `<master>` |
-| `brand`, `model`, `modelName`, `version` | What the player is. HomeKit gets the brand and the model. The settings page shows the firmware `version` too |
+| `brand`, `model`, `modelName`, `version` | What the player is. HomeKit gets the brand and the model, but not this `version`. As the firmware revision, it gets the version of the plugin. The settings page shows the player's `version` |
 | `<master>` | There when this zone follows another one in a group. Compare it with `id`, because a zone can name itself for a moment while it regroups |
 | `<slave>` | One for each follower when this zone leads a group, with the follower's `id`, `port` and `name` |
 | `group` | Text that names the group's members, e.g. `Zone Three+Zone Four`. Only the leader has it, and the plugin doesn't use it to decide anything |
