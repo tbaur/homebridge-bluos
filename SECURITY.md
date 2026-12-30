@@ -9,33 +9,33 @@
 
 ## Reporting a Vulnerability
 
-Do not open a public issue. Use GitHub's [private vulnerability reporting](https://github.com/tbaur/homebridge-bluos/security/advisories/new), and include a description, how to reproduce it, and the impact.
+Please don't open a public issue. Use GitHub's [private vulnerability reporting](https://github.com/tbaur/homebridge-bluos/security/advisories/new) instead. Say what you found, how to reproduce it, and what someone could do with it.
 
 ## Security Measures
 
-- **LAN only:** Plain HTTP to the addresses in your configuration. The BluOS API has no authentication, and this plugin stores no credentials.
-- **Input validation:** Config is checked at startup. A missing or non-list `devices` value disables the platform without unregistering accessories. A bad player or preset is skipped. Hosts, ports and timeouts are rejected or clamped.
-- **Log safety:** Values written to logs have control characters stripped and are length-limited.
-- **Bounded I/O:** Connect and total timeouts on every request, responses capped at 128 KiB, and XML parsed with size, depth and element caps.
-- **Discovery:** mDNS errors are caught so they cannot take Homebridge down. Browse results are capped. Advertised addresses are verified only when they are local (RFC 1918, CGNAT/Tailscale, link-local). Public IPv4 and loopback are skipped, so an advertisement cannot make Homebridge open `/SyncStatus` on itself or on the public internet. Players already in configuration are unchanged.
-- **Settings probe:** Accepts only a private or local address and a documented BluOS port. A hostname must also resolve only to private or local addresses, so a name that picks up a DNS search domain cannot send the probe off the network. Loopback is allowed here because an administrator asked for that probe.
-- **Dependencies:** CI runs `npm audit` on every PR and fails on a moderate or worse runtime advisory, or a high or worse advisory anywhere in the tree. The release workflow's build job repeats the runtime audit, so a runtime advisory published after the merge still stops a release. OSV-Scanner covers the full tree.
+- **LAN only:** The plugin uses plain HTTP, and only talks to the addresses in your configuration and to the players it finds on your network with mDNS. The BluOS API has no authentication, and this plugin stores no credentials.
+- **Input validation:** The plugin checks the config at startup. If `devices` is missing or isn't a list, the plugin turns itself off without unregistering any accessories. It skips a player or a preset that it can't use, for example a player with a bad host. A bad port becomes 11000, and a discovery timeout that's out of range moves to the nearest limit.
+- **Log safety:** Before the plugin logs a value from outside, it replaces control characters and shortens long values.
+- **Bounded I/O:** Every request has a time limit for connecting and one for the whole exchange. A response can't be larger than 128 KiB, and the XML parser limits size, depth and the number of elements.
+- **Discovery:** The plugin catches mDNS errors, so they can't take Homebridge down, and it limits how many browse results it keeps. It only checks an advertised address if it's local (RFC 1918, CGNAT/Tailscale, link-local). It skips public IPv4 and loopback addresses, so an advertisement can't make Homebridge open `/SyncStatus` on itself or on the public internet. This doesn't change anything for players that are already in your configuration.
+- **Settings probe:** When you enter an address in the settings, it has to be private or local, and the port has to be a documented BluOS port. A hostname must also resolve only to private or local addresses, so a name that picks up a DNS search domain can't send the probe off your network. Loopback is allowed here, because an administrator asked for that probe.
+- **Dependencies:** CI runs `npm audit` on every PR. It fails on a runtime advisory that's moderate or worse, and on an advisory anywhere in the dependencies that's high or worse. The build job of the release workflow repeats the runtime audit, so a runtime advisory that comes out after the merge still stops a release. OSV-Scanner covers all the dependencies.
 
 ## Best Practices for Users
 
-1. Keep Homebridge and this plugin updated.
-2. Run Homebridge with minimal privileges, and do not expose it or player port 11000 to the internet.
-3. The BluOS LAN API is unauthenticated, so anyone who can reach a player can already control it.
-4. Set volume limits in the BluOS app. The plugin has none of its own, so a limit there covers every controller.
-5. A group leader's volume change applies to the whole group.
+1. Keep Homebridge and this plugin up to date.
+2. Run Homebridge with as few privileges as possible, and don't expose it, or port 11000 of a player, to the internet.
+3. The BluOS LAN API has no authentication, so anyone who can reach a player can already control it.
+4. Set volume limits in the BluOS app. The plugin has none of its own, and a limit there covers every controller.
+5. If you change the volume of a group leader, the volume of the whole group changes.
 
 ## Configuration Handling
 
-Homebridge stores platform config in plain text on the host. Debug logs include request URLs (player addresses), not secrets. HomeKit serial numbers are opaque generated values, not MAC addresses.
+Homebridge stores the platform config in plain text on its machine. Debug logs include the request URLs, which have your players' addresses in them, but no secrets. The HomeKit serial numbers are random, and aren't MAC addresses.
 
 ## Response Timeline
 
-- **Acknowledgment**: Within 48 hours
+- **First reply**: Within 48 hours
 - **Initial assessment**: Within 1 week
 - **Fix timeline**: Depends on severity
   - Critical: 24-48 hours
